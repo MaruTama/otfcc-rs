@@ -384,16 +384,19 @@ fn apply_polymorphism(glyph: &mut Glyph, total_points: ShapeId, tuple: &TupleDel
 
     // The four phantom points (left, right, top, bottom) are numbered after
     // the outline's points. A tuple that touches only some points names them
-    // by number, so each is looked up by its number; one the tuple does not
-    // name does not move (a phantom point is in no contour, so nothing is
-    // inferred for it).
+    // by number, so each is looked up by its number. A number listed more
+    // than once takes all its deltas, as an outline point does; one the
+    // tuple does not name does not move (a phantom point is in no contour,
+    // so nothing is inferred for it).
     let phantom = |k: usize, deltas: &[Pos]| -> Pos {
         let number = total_points as usize + k;
         tuple
             .points
             .iter()
-            .position(|&p| usize::from(p) == number)
-            .map_or(0.0, |at| deltas[at])
+            .zip(deltas)
+            .filter(|&(&p, _)| usize::from(p) == number)
+            .map(|(_, &delta)| delta)
+            .sum()
     };
     let (left, right) = (phantom(0, tuple.x), phantom(1, tuple.x));
     vq_add_delta(&mut glyph.horizontal_origin, true, tuple.region, left);
@@ -876,6 +879,28 @@ mod gvar_polymorphize_tests {
         // Top moves by -12, bottom is not listed.
         assert_eq!(quantity(&glyph.vertical_origin), [-12.0]);
         assert_eq!(quantity(&glyph.advance_height), [-12.0]);
+    }
+
+    // A point number may be listed more than once; its deltas add up
+    // ("applied cumulatively", OpenType Font Variations Common Table
+    // Formats). That holds for a phantom point as for an outline point.
+    #[test]
+    fn a_phantom_point_listed_twice_takes_both_deltas() {
+        let mut glyph = new_glyf_glyph();
+        // No outline: the phantom points are 0 (left) to 3 (bottom).
+        let r: Rc<VqRegion> = Rc::from(vq_create_region(1));
+        let points: [ShapeId; 3] = [1, 1, 1];
+        let delta_x: [Pos; 3] = [10.0, 20.0, 5.0];
+        let delta_y: [Pos; 3] = [0.0, 0.0, 0.0];
+        let tuple = TupleDeltas {
+            region: &r,
+            points: &points,
+            x: &delta_x,
+            y: &delta_y,
+        };
+        apply_polymorphism(&mut glyph, 0, &tuple);
+        assert_eq!(glyph.advance_width.shift.len(), 1);
+        assert_eq!(glyph.advance_width.shift[0].unwrap_delta().quantity, 35.0);
     }
 
     #[test]
