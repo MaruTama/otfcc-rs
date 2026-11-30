@@ -453,21 +453,25 @@ struct Placement {
     dy: VQ,
 }
 
-/// At most this many points are drawn into one glyph from its components
-/// (glyf's own limit), so nested components cannot multiply without end.
+/// At most this many points and components are drawn into one glyph (the
+/// glyf limit on points), so nested components cannot multiply without
+/// end, whether they have points or not.
 const MAX_DECOMPOSED_POINTS: usize = 0xFFFF;
+/// And at most this many into a whole font, so that many glyphs drawing
+/// the same large component cannot multiply the work either.
+const MAX_DECOMPOSED_POINTS_IN_FONT: usize = 1 << 24;
 
 /// Adds the contours of glyph `j`, its components' included, to `out`,
 /// each point placed by `at`. A component deeper than
 /// `MAX_COMPONENT_REFERENCE_DEPTH`, one that refers back to a glyph being
-/// drawn, and contours past `MAX_DECOMPOSED_POINTS` points (counted in
-/// `points`) are left out, and `false` returned.
+/// drawn, and what comes after `MAX_DECOMPOSED_POINTS` points and
+/// components (counted in `work`) are left out, and `false` returned.
 fn draw_placed(
     table: &GlyfTable,
     j: GlyphId,
     at: &Placement,
     drawing: &mut Vec<GlyphId>,
-    points: &mut usize,
+    work: &mut usize,
     out: &mut ContourList,
 ) -> bool {
     if drawing.len() as u32 >= MAX_COMPONENT_REFERENCE_DEPTH || drawing.contains(&j) {
@@ -477,8 +481,8 @@ fn draw_placed(
         return true;
     };
     for contour in &g.contours {
-        *points += contour.len();
-        if *points > MAX_DECOMPOSED_POINTS {
+        *work += contour.len();
+        if *work > MAX_DECOMPOSED_POINTS {
             return false;
         }
         out.push(
@@ -495,6 +499,11 @@ fn draw_placed(
     drawing.push(j);
     let mut complete = true;
     for rr in &g.references {
+        *work += 1;
+        if *work > MAX_DECOMPOSED_POINTS {
+            complete = false;
+            break;
+        }
         let (ox, oy) = (rr.x.borrow().clone(), rr.y.borrow().clone());
         // A scaled offset goes through the component's own matrix first.
         let (ox, oy) = if rr.scaled_offset {
@@ -513,10 +522,7 @@ fn draw_placed(
             dx: vq_point_linear_tfm(at.dx.clone(), at.a, ox.clone(), at.c, oy.clone()),
             dy: vq_point_linear_tfm(at.dy.clone(), at.b, ox, at.d, oy),
         };
-        complete &= draw_placed(table, rr.glyph.index, &inner, drawing, points, out);
-        if *points > MAX_DECOMPOSED_POINTS {
-            break;
-        }
+        complete &= draw_placed(table, rr.glyph.index, &inner, drawing, work, out);
     }
     drawing.pop();
     complete
@@ -527,9 +533,16 @@ fn draw_placed(
 /// cover only its own contours' stems.
 fn decompose_references(glyf: &mut GlyfTable) {
     let mut drawn: Vec<(usize, ContourList)> = Vec::new();
+    let mut total = 0usize;
+    let mut left_bare = 0usize;
     for (j, slot) in glyf.iter().enumerate() {
         let Some(g) = slot.as_deref() else { continue };
         if g.references.is_empty() {
+            continue;
+        }
+        if total >= MAX_DECOMPOSED_POINTS_IN_FONT {
+            left_bare += 1;
+            drawn.push((j, g.contours.clone()));
             continue;
         }
         let at = Placement {
@@ -541,21 +554,28 @@ fn decompose_references(glyf: &mut GlyfTable) {
             dy: vq_neutral(),
         };
         let mut contours = ContourList::new();
+        let mut work = 0;
         let complete = draw_placed(
             glyf,
             j as GlyphId,
             &at,
             &mut Vec::new(),
-            &mut 0,
+            &mut work,
             &mut contours,
         );
+        total += work;
         if !complete {
             tracing::warn!(
-                "[Consolidate] Components of glyph {} refer back to it, nest too deeply or draw over {MAX_DECOMPOSED_POINTS} points; the rest are left out.",
+                "[Consolidate] Components of glyph {} refer back to it, nest too deeply or reach {MAX_DECOMPOSED_POINTS} points and components; the rest are left out.",
                 ByteStr(&g.name)
             );
         }
         drawn.push((j, contours));
+    }
+    if left_bare > 0 {
+        tracing::warn!(
+            "[Consolidate] The components drawn reach {MAX_DECOMPOSED_POINTS_IN_FONT} points and components; those of {left_bare} more glyphs are left out."
+        );
     }
     for (j, contours) in drawn {
         if let Some(g) = glyf[j].as_deref_mut() {
@@ -629,6 +649,49 @@ mod composite_reference_cycle_tests {
             assert!(g.references.is_empty());
             assert_eq!(g.contours.len(), expected, "glyph {j}");
         }
+    }
+
+    // Components without points, nested five deep with a hundred at each
+    // level, would be visited 10^10 times: the visits count as well.
+    #[test]
+    fn decomposing_stops_at_too_many_components_without_points() {
+        let mut table: GlyfTable = vec![Some(new_glyf_glyph())];
+        for level in 0..5 {
+            let mut g = new_glyf_glyph();
+            g.references = (0..100).map(|_| reference_to(level)).collect();
+            table.push(Some(g));
+        }
+        decompose_references(&mut table);
+        assert!(table[5].as_ref().unwrap().references.is_empty());
+    }
+
+    // Many glyphs each drawing the same large component stop at the
+    // font's limit; the glyphs after it keep their own contours only.
+    #[test]
+    fn decomposing_stops_at_the_font_limit() {
+        let mut big = new_glyf_glyph();
+        big.contours = vec![
+            vec![
+                Point {
+                    x: vq_neutral(),
+                    y: vq_neutral(),
+                    on_curve: 1,
+                };
+                1000
+            ];
+            60
+        ];
+        let mut table: GlyfTable = vec![Some(big)];
+        for _ in 0..400 {
+            let mut g = new_glyf_glyph();
+            g.references.push(reference_to(0));
+            table.push(Some(g));
+        }
+        decompose_references(&mut table);
+        assert_eq!(table[1].as_ref().unwrap().contours.len(), 60);
+        let last = table[400].as_ref().unwrap();
+        assert!(last.references.is_empty());
+        assert!(last.contours.is_empty());
     }
 
     #[test]
