@@ -155,8 +155,9 @@ fn simplify_vq(x: &mut VQ) {
             }
             vq_segment_dispose(&mut shift[j]);
         } else {
-            shift[k] = shift[j].clone();
+            // A segment of another region: kept after the one being built.
             k = k.wrapping_add(1);
+            shift[k] = shift[j].clone();
         }
     }
     shift.truncate(k.wrapping_add(1));
@@ -295,6 +296,49 @@ mod tests {
         assert_eq!(f64::INFINITY.abs(), f64::INFINITY);
         assert_eq!(f64::NEG_INFINITY.abs(), f64::INFINITY);
         assert!(f64::NAN.abs().is_nan());
+    }
+
+    fn region(peak: Pos) -> Rc<VqRegion> {
+        Rc::new(VqRegion {
+            dimensions: 1,
+            spans: vec![crate::vf::region::VqAxisSpan {
+                start: peak.min(0.),
+                peak,
+                end: peak.max(0.),
+            }],
+        })
+    }
+
+    fn deltas(v: &VQ) -> Vec<(Pos, Pos)> {
+        v.shift
+            .iter()
+            .map(|s| match s {
+                VqSegment::Delta(d) => (d.region.spans[0].peak, d.quantity),
+                VqSegment::Still(_) => panic!("a still segment in the shift"),
+            })
+            .collect()
+    }
+
+    // A value that varies over several regions keeps one delta per region.
+    // The first region's delta was dropped and the last one's kept twice:
+    // an advance of -103 on the light side and +215 on the bold side came
+    // out as +215 twice on the bold side.
+    #[test]
+    fn adding_keeps_one_delta_for_each_region() {
+        let (light, bold, heavy) = (region(-1.), region(1.), region(2.));
+        let mut advance = vq_create_still(0.);
+        vq_add_delta(&mut advance, true, &light, -103.);
+        vq_add_delta(&mut advance, true, &bold, 215.);
+        vq_inplace_plus(&mut advance, vq_create_still(1413.));
+        assert_eq!(advance.kernel, 1413.);
+        assert_eq!(deltas(&advance), [(-1., -103.), (1., 215.)]);
+
+        // Three regions, and two deltas of one region are added up.
+        let mut other = vq_create_still(0.);
+        vq_add_delta(&mut other, true, &heavy, 7.);
+        vq_add_delta(&mut other, true, &bold, 5.);
+        vq_inplace_plus(&mut advance, other);
+        assert_eq!(deltas(&advance), [(-1., -103.), (1., 220.), (2., 7.)]);
     }
 
     #[test]

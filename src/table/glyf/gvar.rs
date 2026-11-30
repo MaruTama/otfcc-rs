@@ -382,40 +382,28 @@ fn apply_polymorphism(glyph: &mut Glyph, total_points: ShapeId, tuple: &TupleDel
         j += 1;
     }
 
-    // The phantom points follow the outline's points. Their deltas are taken
-    // by position in the tuple (entry `total_points` onward), not by point
-    // number, as otfcc does, so they apply only when the tuple has entries
-    // past the outline's points.
-    let n_touched = tuple.points.len() as ShapeId;
-    if (i32::from(total_points) + 1) < i32::from(n_touched) {
-        vq_add_delta(
-            &mut glyph.horizontal_origin,
-            true,
-            tuple.region,
-            tuple.x[total_points as usize],
-        );
-        vq_add_delta(
-            &mut glyph.advance_width,
-            true,
-            tuple.region,
-            tuple.x[(i32::from(total_points) + 1) as usize] - tuple.x[total_points as usize],
-        );
-    }
-    if (i32::from(total_points) + 3) < i32::from(n_touched) {
-        vq_add_delta(
-            &mut glyph.vertical_origin,
-            true,
-            tuple.region,
-            tuple.y[(i32::from(total_points) + 2) as usize],
-        );
-        vq_add_delta(
-            &mut glyph.advance_height,
-            true,
-            tuple.region,
-            tuple.y[(i32::from(total_points) + 2) as usize]
-                - tuple.y[(i32::from(total_points) + 3) as usize],
-        );
-    }
+    // The four phantom points (left, right, top, bottom) are numbered after
+    // the outline's points. A tuple that touches only some points names them
+    // by number, so each is looked up by its number. A number listed more
+    // than once takes all its deltas, as an outline point does; one the
+    // tuple does not name does not move (a phantom point is in no contour,
+    // so nothing is inferred for it).
+    let phantom = |k: usize, deltas: &[Pos]| -> Pos {
+        let number = total_points as usize + k;
+        tuple
+            .points
+            .iter()
+            .zip(deltas)
+            .filter(|&(&p, _)| usize::from(p) == number)
+            .map(|(_, &delta)| delta)
+            .sum()
+    };
+    let (left, right) = (phantom(0, tuple.x), phantom(1, tuple.x));
+    vq_add_delta(&mut glyph.horizontal_origin, true, tuple.region, left);
+    vq_add_delta(&mut glyph.advance_width, true, tuple.region, right - left);
+    let (top, bottom) = (phantom(2, tuple.y), phantom(3, tuple.y));
+    vq_add_delta(&mut glyph.vertical_origin, true, tuple.region, top);
+    vq_add_delta(&mut glyph.advance_height, true, tuple.region, top - bottom);
 }
 // `peak_offset`/`range_offset` are byte offsets into `gvar` of a tuple's peak
 // and intermediate coordinates. The region is built in a local `Vec` and
@@ -613,7 +601,7 @@ pub(super) fn polymorphize(packet: &Packet, glyf: &mut GlyfTable, ctx: &mut Glyf
     let Ok(shared_tuples_offset) = header.u32() else {
         return;
     };
-    let Ok(_glyph_count) = header.u16() else {
+    let Ok(glyph_count) = header.u16() else {
         return;
     };
     let Ok(flags) = header.u16() else { return };
@@ -625,8 +613,10 @@ pub(super) fn polymorphize(packet: &Packet, glyf: &mut GlyfTable, ctx: &mut Glyf
     let offsets_are_long = flags & GVAR_OFFSETS_ARE_LONG != 0;
     const OFFSET_ARRAY_BASE: usize = 20; // sizeof(GVARHeader)
 
-    for (j, glyph_slot) in glyf.iter_mut().enumerate() {
-        let Some(glyph_variation_data_offset) = (if offsets_are_long {
+    // `glyphVariationDataOffsets[j]`: one entry per glyph and one more, so
+    // that entry j + 1 is where the data of glyph j ends.
+    let offset_at = |j: usize| -> Option<u32> {
+        if offsets_are_long {
             FontReader::new(gvar)
                 .at(OFFSET_ARRAY_BASE + j * 4)
                 .ok()
@@ -637,9 +627,23 @@ pub(super) fn polymorphize(packet: &Packet, glyf: &mut GlyfTable, ctx: &mut Glyf
                 .ok()
                 .and_then(|mut r| r.u16().ok())
                 .map(|v| u32::from(v) * 2)
-        }) else {
+        }
+    };
+
+    for (j, glyph_slot) in glyf.iter_mut().enumerate() {
+        // A glyph past the table's glyph count has no entry.
+        if j >= usize::from(glyph_count) {
+            break;
+        }
+        let (Some(glyph_variation_data_offset), Some(end)) = (offset_at(j), offset_at(j + 1))
+        else {
             continue;
         };
+        // Two equal offsets: the glyph has no variation data. Reading on
+        // from there would apply the next glyph's data to this one.
+        if end <= glyph_variation_data_offset {
+            continue;
+        }
         let Some(gvd_offset) = (glyph_variation_data_array_offset as usize)
             .checked_add(glyph_variation_data_offset as usize)
         else {
@@ -831,6 +835,72 @@ mod gvar_polymorphize_tests {
         // X's ratio.
         assert_eq!(p1.y.shift.len(), 1);
         assert_eq!(p1.y.shift[0].unwrap_delta().quantity, 750.0);
+    }
+
+    // The phantom points are numbered after the outline's points. A tuple
+    // that touches only some points lists them by number, so a phantom
+    // point's delta is found by its number, not by its place in the list;
+    // one the tuple does not list does not move.
+    #[test]
+    fn phantom_deltas_are_found_by_point_number() {
+        let mut glyph = new_glyf_glyph();
+        let mut contour: Contour = Vec::new();
+        for x in [0.0, 5.0, 20.0] {
+            contour.push(Point {
+                x: vq_create_still(x),
+                y: vq_create_still(0.0),
+                on_curve: 1,
+            });
+        }
+        glyph.contours.push(contour);
+
+        // Three outline points: the phantom points are 3 (left), 4 (right),
+        // 5 (top) and 6 (bottom). The tuple moves point 1 and the right and
+        // top phantom points.
+        let r: Rc<VqRegion> = Rc::from(vq_create_region(1));
+        let points: [ShapeId; 3] = [1, 4, 5];
+        let delta_x: [Pos; 3] = [7.0, 30.0, 0.0];
+        let delta_y: [Pos; 3] = [0.0, 0.0, -12.0];
+        let tuple = TupleDeltas {
+            region: &r,
+            points: &points,
+            x: &delta_x,
+            y: &delta_y,
+        };
+        apply_polymorphism(&mut glyph, 3, &tuple);
+
+        let quantity = |v: &crate::vf::vq::VQ| -> Vec<Pos> {
+            v.shift.iter().map(|s| s.unwrap_delta().quantity).collect()
+        };
+        // The left phantom point is not listed: the origin stays, and the
+        // advance grows by the right one's 30.
+        assert_eq!(quantity(&glyph.horizontal_origin), Vec::<Pos>::new());
+        assert_eq!(quantity(&glyph.advance_width), [30.0]);
+        // Top moves by -12, bottom is not listed.
+        assert_eq!(quantity(&glyph.vertical_origin), [-12.0]);
+        assert_eq!(quantity(&glyph.advance_height), [-12.0]);
+    }
+
+    // A point number may be listed more than once; its deltas add up
+    // ("applied cumulatively", OpenType Font Variations Common Table
+    // Formats). That holds for a phantom point as for an outline point.
+    #[test]
+    fn a_phantom_point_listed_twice_takes_both_deltas() {
+        let mut glyph = new_glyf_glyph();
+        // No outline: the phantom points are 0 (left) to 3 (bottom).
+        let r: Rc<VqRegion> = Rc::from(vq_create_region(1));
+        let points: [ShapeId; 3] = [1, 1, 1];
+        let delta_x: [Pos; 3] = [10.0, 20.0, 5.0];
+        let delta_y: [Pos; 3] = [0.0, 0.0, 0.0];
+        let tuple = TupleDeltas {
+            region: &r,
+            points: &points,
+            x: &delta_x,
+            y: &delta_y,
+        };
+        apply_polymorphism(&mut glyph, 0, &tuple);
+        assert_eq!(glyph.advance_width.shift.len(), 1);
+        assert_eq!(glyph.advance_width.shift[0].unwrap_delta().quantity, 35.0);
     }
 
     #[test]
