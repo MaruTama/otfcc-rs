@@ -904,6 +904,10 @@ mod chaining_read_tests {
     }
 
     #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "reads 30,000 genuine rules; about 10 minutes under Miri"
+    )]
     fn more_rules_than_the_old_limit_of_15000_are_read() {
         // Gulzar's GSUB has 27,937 rules.
         let data = context_format1_with_rules(30_000, 3);

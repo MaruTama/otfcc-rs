@@ -251,6 +251,7 @@ mod parse_index_tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "needs a genuine 65,536-entry INDEX")]
     fn building_an_index_of_65536_entries_is_an_error() {
         let too_many = new_index_by_callback(65536, (0..65536).map(|_| Buffer::new()));
         assert_eq!(
@@ -264,6 +265,7 @@ mod parse_index_tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "needs a genuine 65,535-entry INDEX")]
     fn an_index_of_65535_entries_can_be_built() {
         let full = new_index_by_callback(65535, (0..65535).map(|_| Buffer::new()));
         let bytes = build_index(&full).unwrap();
