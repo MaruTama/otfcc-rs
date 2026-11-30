@@ -654,6 +654,7 @@ mod composite_reference_cycle_tests {
     // Components without points, nested five deep with a hundred at each
     // level, would be visited 10^10 times: the visits count as well.
     #[test]
+    #[cfg_attr(miri, ignore = "needs 65,536 genuine component visits")]
     fn decomposing_stops_at_too_many_components_without_points() {
         let mut table: GlyfTable = vec![Some(new_glyf_glyph())];
         for level in 0..5 {
@@ -668,6 +669,7 @@ mod composite_reference_cycle_tests {
     // Many glyphs each drawing the same large component stop at the
     // font's limit; the glyphs after it keep their own contours only.
     #[test]
+    #[cfg_attr(miri, ignore = "needs 2^24 genuine points")]
     fn decomposing_stops_at_the_font_limit() {
         let mut big = new_glyf_glyph();
         big.contours = vec![
