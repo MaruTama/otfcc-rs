@@ -434,9 +434,12 @@ fn build_outline(
             z.x = cx.clone();
             z.y = cy.clone();
         }
-        // Drop a closing point that repeats the first, both on the curve.
+        // Drop a closing point that repeats the first, both on the curve. A
+        // contour of one point (a lone moveto) has no closing point: its
+        // first point is its last.
         let (first, last) = (&contour[0], &contour[contour.len() - 1]);
-        if vq_compare(first.x.clone(), last.x.clone()) == 0
+        if contour.len() > 1
+            && vq_compare(first.x.clone(), last.x.clone()) == 0
             && vq_compare(first.y.clone(), last.y.clone()) == 0
             && first.on_curve != 0
             && last.on_curve != 0
