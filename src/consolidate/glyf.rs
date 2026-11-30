@@ -1,4 +1,4 @@
-use crate::font::model::Font;
+use crate::font::model::{Font, FontSubtype};
 use crate::logger::ByteStr;
 use crate::support::glyph_order::GlyphOrder;
 use crate::support::glyph_order::gord_consolidate_handle;
@@ -6,10 +6,11 @@ use crate::support::handle::{
     FdHandle, GlyphHandle, Handle, HandleState, handle_from_index, handle_name_eq_bytes,
 };
 use crate::support::options::Options;
-use crate::support::primitives::{GlyphId, Pos, ShapeId};
+use crate::support::primitives::{GlyphId, Pos, Scale, ShapeId};
 use crate::table::cff::CffTable;
 use crate::table::glyf::{
-    ComponentReference, GlyfTable, Glyph, PostscriptHintMask, PostscriptStemDef, RefAnchorStatus,
+    ComponentReference, ContourList, GlyfTable, Glyph, Point, PostscriptHintMask,
+    PostscriptStemDef, RefAnchorStatus,
 };
 use crate::table::glyf::{glyf_component_reference_empty, new_glyf_glyph};
 use crate::vf::vq::VQ;
@@ -402,6 +403,7 @@ pub fn consolidate_glyf(font: &mut Font, options: &Options) {
         .as_deref()
         .expect("the early return above checked glyph_order");
     let cff: Option<&CffTable> = font.cff.as_deref();
+    let is_cff = font.subtype == FontSubtype::Cff;
     let glyf: &mut GlyfTable = font
         .glyf
         .as_mut()
@@ -436,6 +438,151 @@ pub fn consolidate_glyf(font: &mut Font, options: &Options) {
         // explicit dispose call is needed.
         stage.finish();
     }
+    if is_cff {
+        decompose_references(glyf);
+    }
+}
+
+/// Where a component is drawn: x′ = dx + a·x + c·y, y′ = dy + b·x + d·y.
+struct Placement {
+    a: Scale,
+    b: Scale,
+    c: Scale,
+    d: Scale,
+    dx: VQ,
+    dy: VQ,
+}
+
+/// At most this many points and components are drawn into one glyph (the
+/// glyf limit on points), so nested components cannot multiply without
+/// end, whether they have points or not.
+const MAX_DECOMPOSED_POINTS: usize = 0xFFFF;
+/// And at most this many into a whole font, so that many glyphs drawing
+/// the same large component cannot multiply the work either.
+const MAX_DECOMPOSED_POINTS_IN_FONT: usize = 1 << 24;
+
+/// Adds the contours of glyph `j`, its components' included, to `out`,
+/// each point placed by `at`. A component deeper than
+/// `MAX_COMPONENT_REFERENCE_DEPTH`, one that refers back to a glyph being
+/// drawn, and what comes after `MAX_DECOMPOSED_POINTS` points and
+/// components (counted in `work`) are left out, and `false` returned.
+fn draw_placed(
+    table: &GlyfTable,
+    j: GlyphId,
+    at: &Placement,
+    drawing: &mut Vec<GlyphId>,
+    work: &mut usize,
+    out: &mut ContourList,
+) -> bool {
+    if drawing.len() as u32 >= MAX_COMPONENT_REFERENCE_DEPTH || drawing.contains(&j) {
+        return false;
+    }
+    let Some(g) = table.get(j as usize).and_then(Option::as_deref) else {
+        return true;
+    };
+    for contour in &g.contours {
+        *work += contour.len();
+        if *work > MAX_DECOMPOSED_POINTS {
+            return false;
+        }
+        out.push(
+            contour
+                .iter()
+                .map(|p| Point {
+                    x: vq_point_linear_tfm(at.dx.clone(), at.a, p.x.clone(), at.c, p.y.clone()),
+                    y: vq_point_linear_tfm(at.dy.clone(), at.b, p.x.clone(), at.d, p.y.clone()),
+                    on_curve: p.on_curve,
+                })
+                .collect(),
+        );
+    }
+    drawing.push(j);
+    let mut complete = true;
+    for rr in &g.references {
+        *work += 1;
+        if *work > MAX_DECOMPOSED_POINTS {
+            complete = false;
+            break;
+        }
+        let (ox, oy) = (rr.x.borrow().clone(), rr.y.borrow().clone());
+        // A scaled offset goes through the component's own matrix first.
+        let (ox, oy) = if rr.scaled_offset {
+            (
+                vq_point_linear_tfm(vq_neutral(), rr.a, ox.clone(), rr.c, oy.clone()),
+                vq_point_linear_tfm(vq_neutral(), rr.b, ox, rr.d, oy),
+            )
+        } else {
+            (ox, oy)
+        };
+        let inner = Placement {
+            a: at.a * rr.a + at.c * rr.b,
+            b: at.b * rr.a + at.d * rr.b,
+            c: at.a * rr.c + at.c * rr.d,
+            d: at.b * rr.c + at.d * rr.d,
+            dx: vq_point_linear_tfm(at.dx.clone(), at.a, ox.clone(), at.c, oy.clone()),
+            dy: vq_point_linear_tfm(at.dy.clone(), at.b, ox, at.d, oy),
+        };
+        complete &= draw_placed(table, rr.glyph.index, &inner, drawing, work, out);
+    }
+    drawing.pop();
+    complete
+}
+
+/// CFF has no components: a glyph's references are drawn into it as
+/// contours, after its own, and dropped. Its hints stay as they are and
+/// cover only its own contours' stems.
+fn decompose_references(glyf: &mut GlyfTable) {
+    let mut drawn: Vec<(usize, ContourList)> = Vec::new();
+    let mut total = 0usize;
+    let mut left_bare = 0usize;
+    for (j, slot) in glyf.iter().enumerate() {
+        let Some(g) = slot.as_deref() else { continue };
+        if g.references.is_empty() {
+            continue;
+        }
+        if total >= MAX_DECOMPOSED_POINTS_IN_FONT {
+            left_bare += 1;
+            drawn.push((j, g.contours.clone()));
+            continue;
+        }
+        let at = Placement {
+            a: 1.0,
+            b: 0.0,
+            c: 0.0,
+            d: 1.0,
+            dx: vq_neutral(),
+            dy: vq_neutral(),
+        };
+        let mut contours = ContourList::new();
+        let mut work = 0;
+        let complete = draw_placed(
+            glyf,
+            j as GlyphId,
+            &at,
+            &mut Vec::new(),
+            &mut work,
+            &mut contours,
+        );
+        total += work;
+        if !complete {
+            tracing::warn!(
+                "[Consolidate] Components of glyph {} refer back to it, nest too deeply or reach {MAX_DECOMPOSED_POINTS} points and components; the rest are left out.",
+                ByteStr(&g.name)
+            );
+        }
+        drawn.push((j, contours));
+    }
+    if left_bare > 0 {
+        tracing::warn!(
+            "[Consolidate] The components drawn reach {MAX_DECOMPOSED_POINTS_IN_FONT} points and components; those of {left_bare} more glyphs are left out."
+        );
+    }
+    for (j, contours) in drawn {
+        if let Some(g) = glyf[j].as_deref_mut() {
+            g.contours = contours;
+            g.references.clear();
+        }
+    }
 }
 
 #[cfg(test)]
@@ -463,6 +610,90 @@ mod composite_reference_cycle_tests {
         r.a = 1.;
         r.d = 1.;
         r
+    }
+
+    // A CFF glyph's components are drawn into it; one that refers back to
+    // a glyph being drawn is left out instead of being drawn forever, and
+    // a component used twice (not a cycle) is drawn twice.
+    #[test]
+    fn decomposing_stops_at_a_reference_cycle() {
+        let point = |x: f64| Point {
+            x: crate::vf::vq::vq_create_still(x),
+            y: vq_neutral(),
+            on_curve: 1,
+        };
+        let mut table = cyclic_glyf_table();
+        table[1].as_mut().unwrap().contours.push(vec![point(1.)]);
+        let mut g2 = new_glyf_glyph();
+        g2.references.push(reference_to(1));
+        g2.references.push(reference_to(1));
+        table.push(Some(g2));
+        // Components that would draw far more than a glyph can hold.
+        let mut g3 = new_glyf_glyph();
+        g3.contours.push(vec![point(0.); 1000]);
+        let mut g4 = new_glyf_glyph();
+        g4.references = (0..1000).map(|_| reference_to(3)).collect();
+        table.push(Some(g3));
+        table.push(Some(g4));
+        decompose_references(&mut table);
+        let drawn: usize = table[4]
+            .as_ref()
+            .unwrap()
+            .contours
+            .iter()
+            .map(Vec::len)
+            .sum();
+        assert!(drawn <= MAX_DECOMPOSED_POINTS);
+        for (j, expected) in [(0, 1), (1, 1), (2, 2)] {
+            let g = table[j].as_ref().unwrap();
+            assert!(g.references.is_empty());
+            assert_eq!(g.contours.len(), expected, "glyph {j}");
+        }
+    }
+
+    // Components without points, nested five deep with a hundred at each
+    // level, would be visited 10^10 times: the visits count as well.
+    #[test]
+    #[cfg_attr(miri, ignore = "needs 65,536 genuine component visits")]
+    fn decomposing_stops_at_too_many_components_without_points() {
+        let mut table: GlyfTable = vec![Some(new_glyf_glyph())];
+        for level in 0..5 {
+            let mut g = new_glyf_glyph();
+            g.references = (0..100).map(|_| reference_to(level)).collect();
+            table.push(Some(g));
+        }
+        decompose_references(&mut table);
+        assert!(table[5].as_ref().unwrap().references.is_empty());
+    }
+
+    // Many glyphs each drawing the same large component stop at the
+    // font's limit; the glyphs after it keep their own contours only.
+    #[test]
+    #[cfg_attr(miri, ignore = "needs 2^24 genuine points")]
+    fn decomposing_stops_at_the_font_limit() {
+        let mut big = new_glyf_glyph();
+        big.contours = vec![
+            vec![
+                Point {
+                    x: vq_neutral(),
+                    y: vq_neutral(),
+                    on_curve: 1,
+                };
+                1000
+            ];
+            60
+        ];
+        let mut table: GlyfTable = vec![Some(big)];
+        for _ in 0..400 {
+            let mut g = new_glyf_glyph();
+            g.references.push(reference_to(0));
+            table.push(Some(g));
+        }
+        decompose_references(&mut table);
+        assert_eq!(table[1].as_ref().unwrap().contours.len(), 60);
+        let last = table[400].as_ref().unwrap();
+        assert!(last.references.is_empty());
+        assert!(last.contours.is_empty());
     }
 
     #[test]
