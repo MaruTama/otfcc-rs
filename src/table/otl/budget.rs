@@ -75,8 +75,39 @@ impl Limit {
             Limit::RuleApplications => "lookup applications in one contextual rule",
         }
     }
-    fn bit(self) -> u16 {
-        1 << self as u16
+}
+
+/// The limits that are an allowance of the whole table, counted down as
+/// it is read (the others are fixed caps on one subtable or rule).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Allowance {
+    CoverageEntries,
+    ClassZeroGlyphs,
+    ClassCoverageCalls,
+    Rules,
+    AllRulePositions,
+    MarkAttachAnchors,
+    PairGridCells,
+    Subtables,
+    FeatureLookupRefs,
+    FeatureParamCharacters,
+}
+
+impl Allowance {
+    /// The limit this allowance enforces, for its warning.
+    fn limit(self) -> Limit {
+        match self {
+            Allowance::CoverageEntries => Limit::CoverageEntries,
+            Allowance::ClassZeroGlyphs => Limit::ClassZeroGlyphs,
+            Allowance::ClassCoverageCalls => Limit::ClassCoverageCalls,
+            Allowance::Rules => Limit::Rules,
+            Allowance::AllRulePositions => Limit::AllRulePositions,
+            Allowance::MarkAttachAnchors => Limit::MarkAttachAnchors,
+            Allowance::PairGridCells => Limit::PairGridCells,
+            Allowance::Subtables => Limit::Subtables,
+            Allowance::FeatureLookupRefs => Limit::FeatureLookupRefs,
+            Allowance::FeatureParamCharacters => Limit::FeatureParamCharacters,
+        }
     }
 }
 
@@ -108,8 +139,9 @@ pub struct OtlReadBudget {
     pub(crate) feature_param_characters: u32,
     /// The table's tag, for the warnings.
     pub(crate) table: &'static str,
-    /// The limits already warned about, one bit per [`Limit`].
-    pub(crate) warned: u16,
+    /// The limits already warned about. Few are ever reached, so a list
+    /// is enough.
+    pub(crate) warned: Vec<Limit>,
 }
 
 impl OtlReadBudget {
@@ -132,15 +164,15 @@ impl OtlReadBudget {
             feature_lookup_refs: MAX_TOTAL_FEATURE_LOOKUP_REFS_PER_TABLE,
             feature_param_characters: MAX_TOTAL_FEATURE_PARAM_CHARACTERS_PER_TABLE,
             table,
-            warned: 0,
+            warned: Vec::new(),
         }
     }
 
     /// Records that `limit` stopped part of the table from being read, and
     /// warns about it the first time.
     pub(crate) fn reached(&mut self, limit: Limit) {
-        if self.warned & limit.bit() == 0 {
-            self.warned |= limit.bit();
+        if !self.warned.contains(&limit) {
+            self.warned.push(limit);
             tracing::warn!(
                 "[otl] {} has more {} than otfcc reads; the rest are ignored.\n",
                 self.table,
@@ -152,84 +184,81 @@ impl OtlReadBudget {
     /// Whether the limit `limit` has been reached.
     #[cfg(test)]
     pub(crate) fn has_reached(&self, limit: Limit) -> bool {
-        self.warned & limit.bit() != 0
+        self.warned.contains(&limit)
     }
 
-    /// The allowance `limit` counts down, for the limits that have one.
-    fn field(&mut self, limit: Limit) -> &mut u32 {
-        match limit {
-            Limit::CoverageEntries => &mut self.coverage_entries,
-            Limit::ClassZeroGlyphs => &mut self.class_zero_glyphs,
-            Limit::ClassCoverageCalls => &mut self.class_coverage_calls,
-            Limit::Rules => &mut self.rules,
-            Limit::AllRulePositions => &mut self.rule_positions,
-            Limit::MarkAttachAnchors => &mut self.mark_attach_anchors,
-            Limit::PairGridCells => &mut self.pair_grid_cells,
-            Limit::Subtables => &mut self.subtables,
-            Limit::FeatureLookupRefs => &mut self.feature_lookup_refs,
-            Limit::FeatureParamCharacters => &mut self.feature_param_characters,
-            Limit::PairSubtableCells | Limit::RulePositions | Limit::RuleApplications => {
-                unreachable!("{limit:?} is a fixed cap, not an allowance")
-            }
+    /// What is left of `allowance`.
+    fn field(&mut self, allowance: Allowance) -> &mut u32 {
+        match allowance {
+            Allowance::CoverageEntries => &mut self.coverage_entries,
+            Allowance::ClassZeroGlyphs => &mut self.class_zero_glyphs,
+            Allowance::ClassCoverageCalls => &mut self.class_coverage_calls,
+            Allowance::Rules => &mut self.rules,
+            Allowance::AllRulePositions => &mut self.rule_positions,
+            Allowance::MarkAttachAnchors => &mut self.mark_attach_anchors,
+            Allowance::PairGridCells => &mut self.pair_grid_cells,
+            Allowance::Subtables => &mut self.subtables,
+            Allowance::FeatureLookupRefs => &mut self.feature_lookup_refs,
+            Allowance::FeatureParamCharacters => &mut self.feature_param_characters,
         }
     }
 
-    /// Spends `n` units of `limit` if all of them are available. Returns
-    /// `false`, spends nothing and warns otherwise, so "the budget refused"
-    /// always means "this call changed nothing".
-    fn try_spend(&mut self, limit: Limit, n: u32) -> bool {
-        let field = self.field(limit);
+    /// Spends `n` units of `allowance` if all of them are available.
+    /// Returns `false`, spends nothing and warns otherwise, so "the budget
+    /// refused" always means "this call changed nothing".
+    fn try_spend(&mut self, allowance: Allowance, n: u32) -> bool {
+        let field = self.field(allowance);
         match field.checked_sub(n) {
             Some(left) => {
                 *field = left;
                 true
             }
             None => {
-                self.reached(limit);
+                self.reached(allowance.limit());
                 false
             }
         }
     }
 
-    /// Spends as many as possible of `n` units of `limit`, and returns how
-    /// many it spent; warns when that is fewer than `n`.
-    fn spend_up_to(&mut self, limit: Limit, n: u32) -> u32 {
-        let field = self.field(limit);
+    /// Spends as many as possible of `n` units of `allowance`, and returns
+    /// how many it spent; warns when that is fewer than `n`.
+    fn spend_up_to(&mut self, allowance: Allowance, n: u32) -> u32 {
+        let field = self.field(allowance);
         let granted = n.min(*field);
         *field -= granted;
         if granted < n {
-            self.reached(limit);
+            self.reached(allowance.limit());
         }
         granted
     }
 
     /// Spends one coverage entry; `false` once the table's allowance is gone.
     pub(crate) fn take_coverage_entry(&mut self) -> bool {
-        self.try_spend(Limit::CoverageEntries, 1)
+        self.try_spend(Allowance::CoverageEntries, 1)
     }
 
     /// Spends one `class_coverage` call; `false` once the allowance is gone.
     pub(crate) fn take_class_coverage_call(&mut self) -> bool {
-        self.try_spend(Limit::ClassCoverageCalls, 1)
+        self.try_spend(Allowance::ClassCoverageCalls, 1)
     }
 
     /// Spends up to `n` subtables of one lookup, and returns how many of
     /// them may be read.
     pub(crate) fn take_subtables(&mut self, n: u16) -> u16 {
         // At most `n`, so the result fits in a `u16`.
-        self.spend_up_to(Limit::Subtables, u32::from(n)) as u16
+        self.spend_up_to(Allowance::Subtables, u32::from(n)) as u16
     }
 
     /// Spends the `n` characters of one feature's parameters if all are
     /// available.
     pub(crate) fn try_spend_feature_param_characters(&mut self, n: u32) -> bool {
-        self.try_spend(Limit::FeatureParamCharacters, n)
+        self.try_spend(Allowance::FeatureParamCharacters, n)
     }
 
     /// Spends one lookup index of a feature; `false` once the allowance is
     /// gone.
     pub(crate) fn take_feature_lookup_ref(&mut self) -> bool {
-        self.try_spend(Limit::FeatureLookupRefs, 1)
+        self.try_spend(Allowance::FeatureLookupRefs, 1)
     }
 
     /// Whether `class_coverage` may scan another glyph; warns the first
@@ -248,7 +277,10 @@ impl OtlReadBudget {
     /// allowance `class_coverage` draws on for the other positions; `false`
     /// once it is gone.
     pub(crate) fn try_spend_class_glyphs(&mut self, n: usize) -> bool {
-        self.try_spend(Limit::ClassZeroGlyphs, u32::try_from(n).unwrap_or(u32::MAX))
+        self.try_spend(
+            Allowance::ClassZeroGlyphs,
+            u32::try_from(n).unwrap_or(u32::MAX),
+        )
     }
 
     /// Charges one scanned glyph to `class_coverage`'s allowance. Callers
@@ -260,13 +292,13 @@ impl OtlReadBudget {
     /// Spends one contextual or chaining rule; `false` once the allowance is
     /// gone.
     pub(crate) fn take_rule(&mut self) -> bool {
-        self.try_spend(Limit::Rules, 1)
+        self.try_spend(Allowance::Rules, 1)
     }
 
     /// Spends the `n` glyph positions of one rule if all are available;
     /// `false` once they are not.
     pub(crate) fn try_spend_rule_positions(&mut self, n: u32) -> bool {
-        self.try_spend(Limit::AllRulePositions, n)
+        self.try_spend(Allowance::AllRulePositions, n)
     }
 
     /// Spends `n` anchor slots if all of them are available.
@@ -275,7 +307,7 @@ impl OtlReadBudget {
             self.reached(Limit::MarkAttachAnchors);
             return false;
         };
-        self.try_spend(Limit::MarkAttachAnchors, n)
+        self.try_spend(Allowance::MarkAttachAnchors, n)
     }
 
     /// Spends `n` cells of the pair-positioning grids if all are available.
@@ -284,7 +316,7 @@ impl OtlReadBudget {
             self.reached(Limit::PairGridCells);
             return false;
         };
-        self.try_spend(Limit::PairGridCells, n)
+        self.try_spend(Allowance::PairGridCells, n)
     }
 }
 

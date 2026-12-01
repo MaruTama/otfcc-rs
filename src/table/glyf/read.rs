@@ -7,34 +7,12 @@ use crate::support::primitives::{F2Dot14, GlyphId, Pos, Scale, ShapeId, from_f2d
 use crate::table::glyf::gvar::polymorphize;
 use crate::table::glyf::{
     ComponentFlags, ComponentReference, Contour, ContourList, GlyfIOContext, GlyfTable, Glyph,
-    Point, PointFlags, RefAnchorStatus,
+    PointFlags, RefAnchorStatus,
 };
 use crate::table::glyf::{glyf_component_reference_empty, glyf_contour_fill, new_glyf_glyph};
 use crate::vf::vq::{VQ, vq_create_still, vq_inplace_plus, vq_neutral};
 use otfcc_binary::FontReader;
 
-fn next_point<'a>(
-    contours: &'a mut ContourList,
-    cc: &mut ShapeId,
-    cp: &mut ShapeId,
-) -> &'a mut Point {
-    // A contour can be zero-length: `read_simple_glyph`'s endpoint
-    // arithmetic allows `n == 0` (a contour whose endpoint equals the
-    // running total minus one), and the wire format has no rule against
-    // it. A single `if` here only advances past *one* exhausted contour
-    // per call -- two or more consecutive zero-length contours land on
-    // the next-but-one empty contour and index it at 0 anyway, panicking
-    // ("index out of bounds: the len is 0"), a fuzzer-found crash. `while`
-    // instead skips every exhausted contour in a row, however many there
-    // are, before indexing.
-    while *cp as usize >= contours[*cc as usize].len() {
-        *cp = 0 as ShapeId;
-        *cc = (i32::from(*cc) + 1) as ShapeId;
-    }
-    let point = &mut contours[*cc as usize][*cp as usize];
-    *cp = (*cp).wrapping_add(1);
-    point
-}
 // Each glyph's bytes come from its own `loca` range. The outline format only
 // describes itself (point counts from `endPtsOfContours`, a run-length flag
 // stream, a component chain ended by a flag bit), so every read goes
@@ -47,28 +25,20 @@ fn read_simple_glyph(body: &[u8], number_of_contours: ShapeId) -> Option<Box<Gly
     let instruction_length: u16 = r.u16().ok()?;
     let instruction_bytes = r.bytes(instruction_length as usize).ok()?;
     g.instructions = instruction_bytes.to_vec();
-    let flags = read_point_flags(&mut r, points_in_glyph, &mut g.contours)?;
-    let mut current_contour: ShapeId = 0 as ShapeId;
-    let mut current_contour_point_index: ShapeId = 0 as ShapeId;
-    for &f in flags.iter() {
-        let x = read_coordinate(&mut r, PointFlags::from_bits_retain(f), &X_FLAGS)?;
-        next_point(
-            &mut g.contours,
-            &mut current_contour,
-            &mut current_contour_point_index,
-        )
-        .x = vq_create_still(Pos::from(x));
-    }
-    current_contour = 0 as ShapeId;
-    current_contour_point_index = 0 as ShapeId;
-    for &f in flags.iter() {
-        let y = read_coordinate(&mut r, PointFlags::from_bits_retain(f), &Y_FLAGS)?;
-        next_point(
-            &mut g.contours,
-            &mut current_contour,
-            &mut current_contour_point_index,
-        )
-        .y = vq_create_still(Pos::from(y));
+    let flags = read_point_flags(&mut r, points_in_glyph)?;
+    // All x coordinates come first, then all y coordinates.
+    let xs = read_coordinates(&mut r, &flags, &X_FLAGS)?;
+    let ys = read_coordinates(&mut r, &flags, &Y_FLAGS)?;
+    // The contours hold `points_in_glyph` points in all, one per flag.
+    for (point, ((&flag, x), y)) in g
+        .contours
+        .iter_mut()
+        .flatten()
+        .zip(flags.iter().zip(xs).zip(ys))
+    {
+        point.on_curve = i8::from(flag.contains(PointFlags::ON_CURVE));
+        point.x = vq_create_still(Pos::from(x));
+        point.y = vq_create_still(Pos::from(y));
     }
     make_coordinates_absolute(&mut g.contours);
     Some(g)
@@ -105,47 +75,37 @@ fn read_contour_ends(
     }
     Some(points_in_glyph)
 }
-/// Reads the run-length coded flags of `points_in_glyph` points, one byte
-/// per point in the result, and sets each point's `on_curve`. Returns `None`
-/// if the flags run past the glyph or a repeat run past the point count.
-fn read_point_flags(
-    r: &mut FontReader<'_>,
-    points_in_glyph: u32,
-    contours: &mut ContourList,
-) -> Option<Vec<u8>> {
-    let mut flags: Vec<u8> = vec![0u8; points_in_glyph as usize];
-    let mut flags_read_sofar: usize = 0;
-    let mut current_contour: ShapeId = 0 as ShapeId;
-    let mut current_contour_point_index: ShapeId = 0 as ShapeId;
-    while flags_read_sofar < points_in_glyph as usize {
-        let flag: PointFlags = PointFlags::from_bits_retain(r.u8().ok()?);
-        flags[flags_read_sofar] = flag.bits();
-        flags_read_sofar += 1;
-        next_point(
-            contours,
-            &mut current_contour,
-            &mut current_contour_point_index,
-        )
-        .on_curve = i8::from(flag.contains(PointFlags::ON_CURVE));
+/// Reads the run-length coded flags of `points_in_glyph` points, one per
+/// point. Returns `None` if the flags run past the glyph or a repeat run
+/// past the point count.
+fn read_point_flags(r: &mut FontReader<'_>, points_in_glyph: u32) -> Option<Vec<PointFlags>> {
+    let points = points_in_glyph as usize;
+    let mut flags: Vec<PointFlags> = Vec::with_capacity(points);
+    while flags.len() < points {
+        let flag = PointFlags::from_bits_retain(r.u8().ok()?);
+        flags.push(flag);
         if flag.contains(PointFlags::REPEAT) {
-            let repeat: u8 = r.u8().ok()?;
+            let repeat = usize::from(r.u8().ok()?);
             // A repeat run must not go past the declared point count.
-            if flags_read_sofar + repeat as usize > points_in_glyph as usize {
+            if flags.len() + repeat > points {
                 return None;
             }
-            for _ in 0..repeat {
-                flags[flags_read_sofar] = flag.bits();
-                next_point(
-                    contours,
-                    &mut current_contour,
-                    &mut current_contour_point_index,
-                )
-                .on_curve = i8::from(flag.contains(PointFlags::ON_CURVE));
-                flags_read_sofar += 1;
-            }
+            flags.extend(std::iter::repeat_n(flag, repeat));
         }
     }
     Some(flags)
+}
+/// Reads one axis' coordinate of every point, as stored (relative to the
+/// point before).
+fn read_coordinates(
+    r: &mut FontReader<'_>,
+    flags: &[PointFlags],
+    axis: &AxisFlags,
+) -> Option<Vec<i16>> {
+    flags
+        .iter()
+        .map(|&flag| read_coordinate(r, flag, axis))
+        .collect()
 }
 /// The three flag bits that say how one axis' coordinate is stored.
 struct AxisFlags {
@@ -455,9 +415,10 @@ mod glyf_read_tests {
         // A fuzzer found this: `endPtsOfContours` has no rule against a
         // contour whose endpoint equals the running point total minus
         // one -- a zero-length contour, geometrically meaningless but
-        // arithmetically legal. `next_point` (the shared point-cursor
-        // walked while reading flags/coordinates) used to skip past only
-        // *one* exhausted contour per call; landing on a zero-length
+        // arithmetically legal. The cursor that once walked the contours
+        // while reading flags and coordinates (`next_point`, since
+        // replaced by one pass over the flattened contours) skipped past
+        // only *one* exhausted contour per call; landing on a zero-length
         // contour immediately after skipped nothing further and indexed
         // it at 0 anyway, panicking ("index out of bounds: the len is 0
         // but the index is 0").
@@ -465,8 +426,8 @@ mod glyf_read_tests {
         // Three contours, endPtsOfContours = [0, 0, 1]: contour 0 has 1
         // point (running total 0->1), contour 1 has 0 points (endpoint 0
         // against a running total of 1 gives length 0), contour 2 has 1
-        // point (running total 1->2). Reading the second of the 2 total
-        // flags must walk through contour 1 without landing on it.
+        // point (running total 1->2). The second of the 2 points must go
+        // to contour 2, past the empty contour 1.
         let mut data = [0u8; 28];
         data[0..2].copy_from_slice(&3i16.to_be_bytes()); // numberOfContours
         data[10..12].copy_from_slice(&0u16.to_be_bytes()); // endPts[0]

@@ -20,7 +20,7 @@ use otfcc_json::JsonType;
 /// and an index of more glyphs than a font can have is refused before any
 /// file is read.
 pub fn load_split_dir(dir: &std::path::Path) -> Result<ParsedValue, String> {
-    use crate::json_writer::{SPLIT_GLYPH_DIR, SPLIT_MAIN_FILE};
+    use crate::json_writer::{SPLIT_GLYPH_DIR, SPLIT_GLYPHS_KEY, SPLIT_MAIN_FILE};
     let read = |path: &std::path::Path| -> Result<ParsedValue, String> {
         let meta = std::fs::symlink_metadata(path)
             .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
@@ -32,11 +32,10 @@ pub fn load_split_dir(dir: &std::path::Path) -> Result<ParsedValue, String> {
         parse_json(&bytes).ok_or_else(|| format!("cannot parse {} as JSON", path.display()))
     };
     let mut root = read(&dir.join(SPLIT_MAIN_FILE))?;
-    let ParsedValue::Object(members) = &mut root else {
+    if root.as_object().is_none() {
         return Err(format!("{SPLIT_MAIN_FILE} is not a JSON object"));
-    };
-    let glyf_key = [SPLIT_GLYPH_DIR.as_bytes(), b"\0"].concat();
-    let Some((_, ParsedValue::Object(glyphs))) = members.iter_mut().find(|(k, _)| *k == glyf_key)
+    }
+    let Some(ParsedValue::Object(glyphs)) = root.get_typed_mut(SPLIT_GLYPHS_KEY, JsonType::Object)
     else {
         return Ok(root);
     };

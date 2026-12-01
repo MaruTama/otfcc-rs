@@ -57,13 +57,15 @@ impl TsiEntryType {
             _ => None,
         }
     }
-    /// The key of a font-wide entry in the JSON `extra` object.
-    fn json_key(self) -> &'static [u8] {
+    /// The key of a font-wide entry in the JSON `extra` object, or `None`
+    /// for a glyph's own entry, which goes under `glyphs`.
+    fn json_key(self) -> Option<&'static [u8]> {
         match self {
-            TsiEntryType::Cvt => b"cvt",
-            TsiEntryType::Fpgm => b"fpgm",
-            TsiEntryType::Prep => b"prep",
-            TsiEntryType::Glyph | TsiEntryType::ReservedFffc => b"reserved",
+            TsiEntryType::Glyph => None,
+            TsiEntryType::Cvt => Some(b"cvt"),
+            TsiEntryType::Fpgm => Some(b"fpgm"),
+            TsiEntryType::Prep => Some(b"prep"),
+            TsiEntryType::ReservedFffc => Some(b"reserved"),
         }
     }
     /// The font-wide entry a JSON `extra` key names. `reserved` is not read
@@ -222,11 +224,8 @@ pub fn dump_tsi(tsi: Option<&TsiTable>, root: &mut BuiltValue, tag: &[u8]) {
         }
         let mut _extra = BuiltValue::new_object(entries.len());
         for entry in entries.iter() {
-            if entry.kind != TsiEntryType::Glyph {
-                _extra.push_field(
-                    entry.kind.json_key(),
-                    BuiltValue::Str(entry.content.clone()),
-                );
+            if let Some(key) = entry.kind.json_key() {
+                _extra.push_field(key, BuiltValue::Str(entry.content.clone()));
             }
         }
         _tsi.push_field(b"glyphs", _glyphs);

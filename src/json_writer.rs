@@ -35,6 +35,9 @@ pub fn stream_json<W: Write>(font: &mut Font, options: &Options, out: &mut JsonS
 pub const SPLIT_MAIN_FILE: &str = "font.json";
 /// The subdirectory of a `v2` dump directory that holds one file per glyph.
 pub const SPLIT_GLYPH_DIR: &str = "glyf";
+/// The top-level key of the dump whose members (the glyphs) go to files of
+/// their own; in `font.json` it maps each glyph name to its file.
+pub const SPLIT_GLYPHS_KEY: &[u8] = b"glyf";
 
 /// Writes a consolidated font as a `v2` dump into the directory `dir`, which
 /// is created if needed: every glyph of `glyf` goes to a file of its own under
@@ -109,7 +112,7 @@ impl DumpSink for SplitSink {
         }
     }
     fn begin_field_object(&mut self, key: &[u8]) {
-        if self.depth == 0 && key == SPLIT_GLYPH_DIR.as_bytes() {
+        if self.depth == 0 && key == SPLIT_GLYPHS_KEY {
             self.glyph_index = Some(BuiltValue::new_object(0));
         } else {
             self.main.begin_field_object(key);
@@ -121,7 +124,7 @@ impl DumpSink for SplitSink {
         if self.depth == 0
             && let Some(index) = self.glyph_index.take()
         {
-            self.main.field(SPLIT_GLYPH_DIR.as_bytes(), index);
+            self.main.field(SPLIT_GLYPHS_KEY, index);
         } else {
             self.main.end_object();
         }
