@@ -33,9 +33,9 @@ A SPEC names one document:
 
 Each one is written to OUT_DIR/<name>.txt. <name> is the SPEC with `:`
 replaced by `-`, in lower case (an OpenType chapter is just its name:
-cmap.txt, os2.txt), except for two: a Unicode data file keeps the case it
-was given (unicode-Blocks.txt) and an Apple mapping is in upper case
-(mac-ROMAN.txt); an AAT table keeps the case given (aat-morx.txt). HTML
+cmap.txt, os2.txt), except for three: a Unicode data file and an AAT
+table keep the case they were given (unicode-Blocks.txt, aat-morx.txt),
+and an Apple mapping is in upper case (mac-ROMAN.txt). HTML
 documents have one table row per line with cells separated by ` | `, so
 that `grep -n` finds field names, format numbers and versions; a page of
 Microsoft's specification keeps its title and article only, without the
@@ -130,6 +130,7 @@ def learn_article(main: str) -> str:
     starts = [m.start() for m in re.finditer(r'<div class="content">', main)]
     if len(starts) < 2:
         return main
+    # Up to the end of the title's block, `</h1>` included.
     title = main[starts[0] : main.find("</div>", starts[0])]
     ends = [
         main.find(marker, starts[1])
@@ -138,7 +139,7 @@ def learn_article(main: str) -> str:
     end = min((i for i in ends if i >= 0), default=len(main))
     # Cut before the tag the marker is in, not inside it.
     end = main.rfind("<", starts[1], end) if end < len(main) else end
-    return title + "</h1>\n" + main[starts[1] : end]
+    return title + main[starts[1] : end]
 
 
 def html_to_text(page: str) -> str:
