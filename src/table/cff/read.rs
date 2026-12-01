@@ -32,7 +32,7 @@ use crate::libcff::value::cffnum;
 use crate::support::primitives::{from_fixed, to_fixed};
 use crate::table::glyf::{StemMask, new_glyf_glyph, table_glyf_create_n};
 use crate::vf::vq::{
-    vq_compare, vq_create_still, vq_inplace_plus, vq_neutral, vq_point_linear_tfm, vq_scale,
+    vq_compare, vq_create_still, vq_inplace_plus, vq_neutral, vq_point_linear_tfm,
 };
 
 /// Handles one operator of a Private DICT, storing it in the Private DICT of
@@ -507,45 +507,58 @@ fn name_glyphs_according_to_cff(meta: &CffTable, glyphs: &mut GlyfTable, cff_fil
 fn qround(x: f64) -> f64 {
     from_fixed(to_fixed(x))
 }
-// Applies the Top DICT's `FontMatrix`, scaled by `head.unitsPerEm`. Without
-// a `head` table there is nothing to scale by, so the outline stays as is.
+/// A FontMatrix [a b c d tx ty] as a map of (x, y) to
+/// (a·x + c·y + tx, b·x + d·y + ty), the PostScript convention (PLRM 4.3.3).
+#[derive(Clone, Copy)]
+struct Affine([f64; 6]);
+impl Affine {
+    fn of(fm: &CffFontMatrix) -> Self {
+        Affine([fm.a, fm.b, fm.c, fm.d, fm.x.kernel, fm.y.kernel])
+    }
+    /// `self` after `first`: a point goes through `first`, then `self`.
+    fn after(self, first: Affine) -> Affine {
+        let [a, b, c, d, tx, ty] = self.0;
+        let [a1, b1, c1, d1, tx1, ty1] = first.0;
+        Affine([
+            a * a1 + c * b1,
+            b * a1 + d * b1,
+            a * c1 + c * d1,
+            b * c1 + d * d1,
+            a * tx1 + c * ty1 + tx,
+            b * tx1 + d * ty1 + ty,
+        ])
+    }
+}
+/// Applies a glyph's FontMatrix, scaled by `head.unitsPerEm`, to its
+/// outline: in a CID font its FD's matrix and then the Top DICT's (5176
+/// table 9, as FreeType combines them), otherwise the Top DICT's. Without
+/// a `head` table there is nothing to scale by, so the outline stays as is.
 pub(super) fn apply_cff_matrix(cff: &CffTable, glyf: &mut GlyfTable, head: Option<&HeadTable>) {
     let Some(head) = head else {
         return;
     };
+    let top = cff.font_matrix.as_deref().map(Affine::of);
     for gbox in glyf.iter_mut() {
         let g: &mut Glyph = gbox
             .as_mut()
             .expect("build_outline filled every glyph slot");
-        let mut fd: &CffTable = cff;
-        if (g.fd_select.index as usize) < fd.fd_array.len() {
-            fd = &*fd.fd_array[g.fd_select.index as usize];
-        }
-        if let Some(fm) = fd.font_matrix.as_deref() {
-            let a: Scale = qround(f64::from(head.units_per_em) * fm.a) as Scale;
-            let b: Scale = qround(f64::from(head.units_per_em) * fm.b) as Scale;
-            let c: Scale = qround(f64::from(head.units_per_em) * fm.c) as Scale;
-            let d: Scale = qround(f64::from(head.units_per_em) * fm.d) as Scale;
-            let mut x: VQ = vq_scale(fm.x.clone(), Scale::from(head.units_per_em));
-            x.kernel = qround(x.kernel) as Pos;
-            let mut y: VQ = vq_scale(fm.y.clone(), Scale::from(head.units_per_em));
-            y.kernel = qround(y.kernel) as Pos;
-            for contour in g.contours.iter_mut() {
-                for point in contour.iter_mut() {
-                    let zx: VQ = point.x.clone();
-                    let zy: VQ = point.y.clone();
-                    point.x =
-                        vq_point_linear_tfm(x.clone(), a as Pos, zx.clone(), b as Pos, zy.clone());
-                    point.y =
-                        vq_point_linear_tfm(y.clone(), c as Pos, zx.clone(), d as Pos, zy.clone());
-                    // `zx`/`zy` are plain owned locals, never moved out, so
-                    // they auto-drop at the end of this iteration -- no
-                    // explicit dispose call is needed.
-                }
-            }
-            // `x`/`y` are plain owned locals, never moved out, so they
-            // auto-drop at the end of this block -- no explicit dispose
-            // call is needed.
+        let fd = cff
+            .fd_array
+            .get(g.fd_select.index as usize)
+            .and_then(|fd| fd.font_matrix.as_deref())
+            .map(Affine::of);
+        let matrix = match (fd, top) {
+            (Some(fd), Some(top)) => top.after(fd),
+            (Some(only), None) | (None, Some(only)) => only,
+            (None, None) => continue,
+        };
+        let upm = f64::from(head.units_per_em);
+        let [a, b, c, d, tx, ty] = matrix.0.map(|v| qround(upm * v));
+        let (x, y) = (vq_create_still(tx as Pos), vq_create_still(ty as Pos));
+        for point in g.contours.iter_mut().flatten() {
+            let (zx, zy) = (point.x.clone(), point.y.clone());
+            point.x = vq_point_linear_tfm(x.clone(), a as Pos, zx.clone(), c as Pos, zy.clone());
+            point.y = vq_point_linear_tfm(y.clone(), b as Pos, zx, d as Pos, zy);
         }
     }
 }
