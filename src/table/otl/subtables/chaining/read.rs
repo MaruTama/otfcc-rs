@@ -23,10 +23,10 @@ struct ClassDefs {
     ic: Option<Box<ClassDef>>,
     fc: Option<Box<ClassDef>>,
 }
-/// The GSUB or GPOS table being read, the font's glyph count, and the
-/// table-wide allowance the readers draw from. Every reader of this file
-/// takes it in place of those three values.
-struct TableReader<'a> {
+/// What every reader of this file works in: the GSUB or GPOS table being
+/// read, the font's glyph count, and the table-wide allowance it draws
+/// from. It is not a cursor; each reader takes its own offsets.
+struct ReadContext<'a> {
     data: &'a [u8],
     max_glyphs: GlyphId,
     budget: &'a mut OtlReadBudget,
@@ -131,7 +131,7 @@ fn single_coverage(gid: u16) -> Coverage {
 /// work is charged to `t.budget`; once it runs out, the coverage is cut
 /// short.
 fn class_coverage(
-    t: &mut TableReader<'_>,
+    t: &mut ReadContext<'_>,
     cls: u16,
     kind: ContextKind,
     defs: &ClassDefs,
@@ -219,7 +219,7 @@ fn class_coverage(
 /// The coverage of one position of a format 3 rule, which stores offsets to
 /// Coverage tables. `shift` is relative to the subtable, and `rule_offset`
 /// is the rule's position, two bytes past the subtable's start.
-fn format3_coverage(t: &mut TableReader<'_>, shift: u16, rule_offset: u32) -> Coverage {
+fn format3_coverage(t: &mut ReadContext<'_>, shift: u16, rule_offset: u32) -> Coverage {
     read_coverage(
         t.data,
         rule_offset.wrapping_add(u32::from(shift)).wrapping_sub(2),
@@ -235,10 +235,10 @@ fn format3_coverage(t: &mut TableReader<'_>, shift: u16, rule_offset: u32) -> Co
 // The `FontReader` reads and `require_room` checks below never reserve
 // bytes the following reads do not use.
 fn general_read_contextual_rule(
-    t: &mut TableReader<'_>,
+    t: &mut ReadContext<'_>,
     offset: u32,
     first_input: Option<Coverage>,
-    mut coverage_of: impl FnMut(&mut TableReader<'_>, u16, u32, ContextKind) -> Coverage,
+    mut coverage_of: impl FnMut(&mut ReadContext<'_>, u16, u32, ContextKind) -> Coverage,
 ) -> Option<Box<ChainingRule>> {
     let slice = t.data;
     // 1 when the first input position comes from `first_input`, else 0.
@@ -315,10 +315,10 @@ fn u16_at(slice: &[u8], pos: usize) -> u16 {
 /// `general_read_contextual_rule`. The backtrack sequence is stored in
 /// reading order, not the font's nearest-first order.
 fn general_read_chaining_rule(
-    t: &mut TableReader<'_>,
+    t: &mut ReadContext<'_>,
     offset: u32,
     first_input: Option<Coverage>,
-    mut coverage_of: impl FnMut(&mut TableReader<'_>, u16, u32, ContextKind) -> Coverage,
+    mut coverage_of: impl FnMut(&mut ReadContext<'_>, u16, u32, ContextKind) -> Coverage,
 ) -> Option<Box<ChainingRule>> {
     let slice = t.data;
     let implied_inputs: u16 = u16::from(first_input.is_some());
@@ -422,10 +422,10 @@ enum RuleShape {
 impl RuleShape {
     fn read_rule(
         self,
-        t: &mut TableReader<'_>,
+        t: &mut ReadContext<'_>,
         offset: u32,
         first_input: Option<Coverage>,
-        coverage_of: impl FnMut(&mut TableReader<'_>, u16, u32, ContextKind) -> Coverage,
+        coverage_of: impl FnMut(&mut ReadContext<'_>, u16, u32, ContextKind) -> Coverage,
     ) -> Option<Box<ChainingRule>> {
         match self {
             RuleShape::Contextual => {
@@ -446,7 +446,7 @@ fn checked_rule_count(slice: &[u8], set_offset: usize) -> Option<u16> {
 /// Format 1: one rule set per covered glyph, rules written in glyph ids.
 fn read_format1(
     shape: RuleShape,
-    t: &mut TableReader<'_>,
+    t: &mut ReadContext<'_>,
     offset: u32,
     subtable: &mut ChainingSubtable,
 ) -> Option<()> {
@@ -507,7 +507,7 @@ fn read_format1(
 /// Format 2: one rule set per input class, rules written in class numbers.
 fn read_format2(
     shape: RuleShape,
-    t: &mut TableReader<'_>,
+    t: &mut ReadContext<'_>,
     offset: u32,
     subtable: &mut ChainingSubtable,
 ) -> Option<()> {
@@ -663,7 +663,7 @@ fn read_subtable(
     max_glyphs: GlyphId,
     budget: &mut OtlReadBudget,
 ) -> Option<Subtable> {
-    let mut t = TableReader {
+    let mut t = ReadContext {
         data,
         max_glyphs,
         budget,
@@ -760,7 +760,7 @@ mod chaining_read_tests {
             fc: None,
         };
 
-        let mut t = TableReader {
+        let mut t = ReadContext {
             data: &[],
             max_glyphs: 10,
             budget: &mut budget,
@@ -1158,7 +1158,7 @@ mod chaining_read_tests {
         data[4..6].copy_from_slice(&0u16.to_be_bytes()); // nLookaround
         data[6..8].copy_from_slice(&0u16.to_be_bytes()); // nApply
         let mut budget = OtlReadBudget::new();
-        let mut t = TableReader {
+        let mut t = ReadContext {
             data: &data,
             max_glyphs: 100,
             budget: &mut budget,
