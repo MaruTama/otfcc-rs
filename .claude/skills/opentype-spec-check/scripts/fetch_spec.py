@@ -31,12 +31,16 @@ A SPEC names one document:
                   tags), 1950 (zlib), 1952 (gzip), 7932 (Brotli),
                   2315 (PKCS #7)
 
-Each one is written to OUT_DIR/<name>.txt, where <name> is the SPEC with
-`:` replaced by `-` (an OpenType chapter is just its name: cmap.txt). HTML
+Each one is written to OUT_DIR/<name>.txt. <name> is the SPEC with `:`
+replaced by `-`, in lower case (an OpenType chapter is just its name:
+cmap.txt, os2.txt), except for three: a Unicode data file and an AAT
+table keep the case they were given (unicode-Blocks.txt, aat-morx.txt),
+and an Apple mapping is in upper case (mac-ROMAN.txt). HTML
 documents have one table row per line with cells separated by ` | `, so
-that `grep -n` finds field names, format numbers and versions. PDF
-documents are converted with `pdftotext -layout`. Plain-text documents are
-kept as they are.
+that `grep -n` finds field names, format numbers and versions; a page of
+Microsoft's specification keeps its title and article only, without the
+site's buttons and feedback form. PDF documents are converted with
+`pdftotext -layout`. Plain-text documents are kept as they are.
 
 A document that cannot be downloaded or converted is reported and the exit
 status is 1.
@@ -119,9 +123,28 @@ def resolve(spec: str) -> tuple[str, str] | None:
     return None
 
 
+def learn_article(main: str) -> str:
+    """The title and article of a Microsoft Learn page, which holds them in
+    `<div class="content">` blocks (the first is the title), without the
+    buttons before them and the feedback form after."""
+    starts = [m.start() for m in re.finditer(r'<div class="content">', main)]
+    if len(starts) < 2:
+        return main
+    # Up to the end of the title's block, `</h1>` included.
+    title = main[starts[0] : main.find("</div>", starts[0])]
+    ends = [
+        main.find(marker, starts[1])
+        for marker in ('id="ms--inline-notifications"', 'class="feedback-section')
+    ]
+    end = min((i for i in ends if i >= 0), default=len(main))
+    # Cut before the tag the marker is in, not inside it.
+    end = main.rfind("<", starts[1], end) if end < len(main) else end
+    return title + main[starts[1] : end]
+
+
 def html_to_text(page: str) -> str:
     main = re.search(r"<main.*?</main>", page, re.S)
-    text = main.group(0) if main else page
+    text = learn_article(main.group(0)) if main else page
     text = re.sub(r"<(script|style).*?</\1>", "", text, flags=re.S)
     # One table row per line, whatever line breaks its cells hold.
     text = re.sub(
