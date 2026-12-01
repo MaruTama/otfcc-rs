@@ -49,3 +49,7 @@ makefile
 # The skills are repo content.
 .claude/*
 !.claude/skills/
+
+# Python bytecode from running scripts/ and the skills' scripts.
+__pycache__/
+*.pyc
