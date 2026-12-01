@@ -9,6 +9,10 @@ use crate::libcff::index::CffIndex;
 use crate::libcff::subr::CffSubrGraph;
 use crate::libcff::value::CffValue;
 use crate::libcff::{
+    OP_BASE_FONT_BLEND, OP_BASE_FONT_NAME, OP_CID_FONT_TYPE, OP_PAINT_TYPE, OP_POST_SCRIPT,
+    OP_UNIQUE_ID, OP_XUID,
+};
+use crate::libcff::{
     OP_BLUE_FUZZ, OP_BLUE_SCALE, OP_BLUE_SHIFT, OP_BLUE_VALUES, OP_CHAR_STRINGS, OP_CHARSET,
     OP_CID_COUNT, OP_CID_FONT_REVISION, OP_CID_FONT_VERSION, OP_COPYRIGHT, OP_DEFAULT_WIDTH_X,
     OP_EXPANSION_FACTOR, OP_FAMILY_BLUES, OP_FAMILY_NAME, OP_FAMILY_OTHER_BLUES, OP_FD_ARRAY,
@@ -206,6 +210,27 @@ fn cff_make_fd_dict(fd: &CffTable, h: &mut indexmap::IndexMap<Vec<u8>, Vec<u8>>)
     if fd.uid_base != 0 {
         cffdict_input_ints(&mut dict, OP_UID_BASE, &[fd.uid_base as i32]);
     }
+    if fd.cid_font_type != 0. {
+        cffdict_input_doubles(&mut dict, OP_CID_FONT_TYPE, &[fd.cid_font_type]);
+    }
+    if fd.paint_type != 0. {
+        cffdict_input_doubles(&mut dict, OP_PAINT_TYPE, &[fd.paint_type]);
+    }
+    if let Some(unique_id) = fd.unique_id {
+        cffdict_input_doubles(&mut dict, OP_UNIQUE_ID, &[unique_id]);
+    }
+    cffdict_input_array(&mut dict, OP_XUID, &fd.xuid);
+    if !fd.post_script.is_empty() {
+        cffdict_input_ints(&mut dict, OP_POST_SCRIPT, &[sidof(h, &fd.post_script)]);
+    }
+    if !fd.base_font_name.is_empty() {
+        cffdict_input_ints(
+            &mut dict,
+            OP_BASE_FONT_NAME,
+            &[sidof(h, &fd.base_font_name)],
+        );
+    }
+    cffdict_input_array(&mut dict, OP_BASE_FONT_BLEND, &fd.base_font_blend);
     dict
 }
 fn cff_make_private_dict(pd: Option<&CffPrivateDict>) -> CffDict {
@@ -222,8 +247,14 @@ fn cff_make_private_dict(pd: Option<&CffPrivateDict>) -> CffDict {
     cffdict_input_doubles(&mut dict, OP_BLUE_SCALE, &[pd.blue_scale]);
     cffdict_input_doubles(&mut dict, OP_BLUE_SHIFT, &[pd.blue_shift]);
     cffdict_input_doubles(&mut dict, OP_BLUE_FUZZ, &[pd.blue_fuzz]);
-    cffdict_input_doubles(&mut dict, OP_STD_HW, &[pd.std_hw]);
-    cffdict_input_doubles(&mut dict, OP_STD_VW, &[pd.std_vw]);
+    // No default (5176 table 23), and the dump leaves out a 0: write
+    // them only when the font has them.
+    if pd.std_hw != 0. {
+        cffdict_input_doubles(&mut dict, OP_STD_HW, &[pd.std_hw]);
+    }
+    if pd.std_vw != 0. {
+        cffdict_input_doubles(&mut dict, OP_STD_VW, &[pd.std_vw]);
+    }
     cffdict_input_ints(&mut dict, OP_FORCE_BOLD, &[i32::from(pd.force_bold)]);
     cffdict_input_ints(&mut dict, OP_LANGUAGE_GROUP, &[pd.language_group as i32]);
     cffdict_input_doubles(&mut dict, OP_EXPANSION_FACTOR, &[pd.expansion_factor]);
@@ -718,5 +749,31 @@ mod charset_tests {
         // Few long runs: format 2.
         let ids: Vec<u16> = (10..600).chain(1000..1600).collect();
         assert_eq!(format_of(&charset_for_ids(&ids)), 2);
+    }
+}
+
+#[cfg(test)]
+mod private_dict_tests {
+    use super::*;
+
+    // StdHW and StdVW have no default (5176 table 23): a Private DICT
+    // without them stays without them, instead of gaining explicit zeros
+    // (#668 item 17).
+    #[test]
+    fn std_hw_and_std_vw_are_written_only_when_given() {
+        let ops = |pd: &CffPrivateDict| -> Vec<CffDictOperator> {
+            cff_make_private_dict(Some(pd))
+                .ents
+                .iter()
+                .map(|e| e.op)
+                .collect()
+        };
+        let mut pd = new_cff_private();
+        assert!(!ops(&pd).contains(&OP_STD_HW));
+        assert!(!ops(&pd).contains(&OP_STD_VW));
+        pd.std_hw = 30.0;
+        pd.std_vw = 70.0;
+        assert!(ops(&pd).contains(&OP_STD_HW));
+        assert!(ops(&pd).contains(&OP_STD_VW));
     }
 }

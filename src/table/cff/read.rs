@@ -17,6 +17,10 @@ use crate::libcff::{
     OP_STEM_SNAP_H, OP_STEM_SNAP_V, OP_STROKE_WIDTH, OP_UNDERLINE_POSITION, OP_UNDERLINE_THICKNESS,
     OP_VERSION, OP_WEIGHT, TYPE2_TRANSIENT_ARRAY,
 };
+use crate::libcff::{
+    OP_BASE_FONT_BLEND, OP_BASE_FONT_NAME, OP_CID_FONT_REVISION, OP_CID_FONT_TYPE,
+    OP_CID_FONT_VERSION, OP_PAINT_TYPE, OP_POST_SCRIPT, OP_UID_BASE, OP_UNIQUE_ID, OP_XUID,
+};
 use crate::support::primitives::{Arity, CffSid, GlyphId, Pos, Scale, ShapeId, TableId};
 use crate::table::glyf::{
     Contour, GlyfTable, Glyph, MaskList, Point, PostscriptHintMask, PostscriptStemDef, StemDefList,
@@ -118,6 +122,12 @@ fn callback_extract_fd(
     };
     // The operand `n` places below the top; only read once `top >= n` is known.
     let last = |n: usize| cffnum(stack[top as usize - n]);
+    // Every operand, in order (the arrays).
+    let all = || {
+        (0..usize::from(top))
+            .map(|j| cffnum(stack[j]))
+            .collect::<Vec<f64>>()
+    };
     // That operand as a string id, resolved against the String INDEX.
     let sid = |n: usize| get_cff_sid(last(n) as u16, &file.string).unwrap_or_default();
     match op {
@@ -169,6 +179,16 @@ fn callback_extract_fd(
             }
         }
         OP_CID_COUNT if top != 0 => meta.cid_count = last(1) as u32,
+        OP_CID_FONT_VERSION if top != 0 => meta.cid_font_version = last(1),
+        OP_CID_FONT_REVISION if top != 0 => meta.cid_font_revision = last(1),
+        OP_CID_FONT_TYPE if top != 0 => meta.cid_font_type = last(1),
+        OP_UID_BASE if top != 0 => meta.uid_base = last(1) as u32,
+        OP_PAINT_TYPE if top != 0 => meta.paint_type = last(1),
+        OP_UNIQUE_ID if top != 0 => meta.unique_id = Some(last(1)),
+        OP_XUID => meta.xuid = all(),
+        OP_POST_SCRIPT if top != 0 => meta.post_script = sid(1),
+        OP_BASE_FONT_NAME if top != 0 => meta.base_font_name = sid(1),
+        OP_BASE_FONT_BLEND => meta.base_font_blend = all(),
         OP_ROS if top >= 3 => {
             meta.is_cid = true;
             meta.cid_registry = sid(3);
