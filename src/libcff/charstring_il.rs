@@ -217,30 +217,36 @@ fn _il_push_stemgroup(
         return;
     }
     // Stems are written as (distance from the previous stem's far edge,
-    // width) pairs. A stem operator takes at most a full argument stack, so
-    // a long list is split; the width, when present, counts as the first
-    // argument of the first operator.
+    // width) pairs. An operator takes at most a full argument stack
+    // (TYPE2_ARGUMENT_STACK operands, 5177 appendix B), so a long list is
+    // split, each part under the same operator; the width, when present,
+    // is the first operand of the first one. Each operator's first pair is
+    // relative to 0 again (5177 §4.3), as `read_stem_hints` reads them.
+    let op = if hasmask { ophm } else { oph };
     let mut last_edge: Pos = 0.0;
-    let mut nn = u16::from(haswidth);
+    let mut operands = u32::from(haswidth);
     for stem in stems {
+        if operands + 2 > TYPE2_ARGUMENT_STACK {
+            il_push_op(il, op);
+            let last_idx = il.instr.len() - 1;
+            il.instr[last_idx].arity = operands;
+            operands = 0;
+            last_edge = 0.0;
+        }
         il_push_operand(il, stem.position - last_edge);
         il_push_operand(il, stem.width);
         last_edge = stem.position + stem.width;
-        nn += 1;
-        if u32::from(nn) >= TYPE2_ARGUMENT_STACK {
-            il_push_op(il, if hasmask { OP_HSTEMHM } else { OP_HSTEM });
-            let last_idx = il.instr.len() - 1;
-            il.instr[last_idx].arity = Arity::from(nn);
-            nn = 0;
-        }
+        operands += 2;
     }
-    il_push_op(il, if hasmask { ophm } else { oph });
+    il_push_op(il, op);
     let last_idx = il.instr.len() - 1;
-    il.instr[last_idx].arity = Arity::from(nn);
+    il.instr[last_idx].arity = operands;
 }
 fn il_push_stems(il: &mut CffCharstringIl, g: &Glyph, hasmask: bool, haswidth: bool) {
+    // The width goes with the first stem operator only.
     _il_push_stemgroup(il, &g.stem_h, hasmask, haswidth, OP_HSTEMHM, OP_HSTEM);
-    _il_push_stemgroup(il, &g.stem_v, hasmask, haswidth, OP_VSTEMHM, OP_VSTEM);
+    let width_left = haswidth && g.stem_h.is_empty();
+    _il_push_stemgroup(il, &g.stem_v, hasmask, width_left, OP_VSTEMHM, OP_VSTEM);
 }
 /// Compiles `g` to IL: hints first, then each contour as a moveto followed by
 /// line/curve operators, with coordinates as deltas from the previous point.
@@ -684,5 +690,74 @@ mod cff_compile_glyph_to_il_tests {
         }]);
         let il = compile_glyph_to_il(&g, 0, 0);
         assert!(!il.instr.is_empty());
+    }
+
+    /// The stems the stem operators of `il` give, read as 5177 defines
+    /// them: each operator's first pair is relative to 0, the next ones to
+    /// the edge before, and a width (an odd operand count) comes first.
+    /// (position, width) of each stem.
+    type Stems = Vec<(f64, f64)>;
+
+    fn stems_written(il: &CffCharstringIl) -> (Stems, Stems, Vec<i32>) {
+        let (mut h, mut v, mut ops) = (Vec::new(), Vec::new(), Vec::new());
+        let mut operands: Vec<f64> = Vec::new();
+        for insn in &il.instr {
+            match insn.kind {
+                CffInstructionType::Operand => operands.push(insn.d()),
+                CffInstructionType::Operator => {
+                    let op = insn.i();
+                    let vertical = op == OP_VSTEM.0 || op == OP_VSTEMHM.0;
+                    if vertical || op == OP_HSTEM.0 || op == OP_HSTEMHM.0 {
+                        assert!(operands.len() <= 48, "{} operands", operands.len());
+                        assert_eq!(insn.arity as usize, operands.len());
+                        ops.push(op);
+                        let pairs = &operands[operands.len() % 2..];
+                        let mut edge = 0.0;
+                        for pair in pairs.chunks(2) {
+                            let position = edge + pair[0];
+                            edge = position + pair[1];
+                            if vertical {
+                                v.push((position, pair[1]));
+                            } else {
+                                h.push((position, pair[1]));
+                            }
+                        }
+                    }
+                    operands.clear();
+                }
+                _ => {}
+            }
+        }
+        (h, v, ops)
+    }
+
+    // 30 horizontal and 50 vertical stems with a width: no operator takes
+    // more than the 48 operands the stack holds, the vertical ones stay
+    // vertical, and every stem keeps its place (#668 item 6).
+    #[test]
+    fn many_stems_are_split_across_operators_the_way_they_are_read() {
+        let stem = |position: f64| crate::table::glyf::PostscriptStemDef {
+            position,
+            width: 10.0,
+            map: 0,
+        };
+        let mut g = new_glyf_glyph();
+        g.stem_h = (0..30).map(|i| stem(f64::from(i) * 20.0)).collect();
+        g.stem_v = (0..50).map(|i| stem(f64::from(i) * 15.0 - 100.0)).collect();
+        g.advance_width = vq_create_still(700.0);
+        let il = compile_glyph_to_il(&g, 500, 0);
+        let (h, v, ops) = stems_written(&il);
+        let expected = |stems: &[crate::table::glyf::PostscriptStemDef]| {
+            stems
+                .iter()
+                .map(|s| (s.position, s.width))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(h, expected(&g.stem_h));
+        assert_eq!(v, expected(&g.stem_v));
+        assert_eq!(
+            ops,
+            [OP_HSTEM.0, OP_HSTEM.0, OP_VSTEM.0, OP_VSTEM.0, OP_VSTEM.0]
+        );
     }
 }

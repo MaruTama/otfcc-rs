@@ -59,7 +59,25 @@ fn merge_cs2_real(blob: &mut Buffer, val: f64) {
         (i32::from(fraction_part) & 0xff) as u8,
     ]);
 }
+/// Writes `val` as a charstring operand. A charstring number is a 16-bit
+/// integer or a 16.16 fixed-point one (5177 §3.2). A value outside that
+/// range could only be built with the arithmetic operators, which
+/// fontTools and HarfBuzz do not run, so it is clamped to the nearest one
+/// that fits, with a warning (#668 item 9); it used to become 0, or wrap.
+/// A value that is not finite is written as 0.
 pub fn merge_cs2_operand(blob: &mut Buffer, val: f64) {
+    const MAX: f64 = 32767.0 + 65535.0 / 65536.0;
+    if !val.is_finite() {
+        merge_cs2_int(blob, 0);
+        return;
+    }
+    let val = if (-32768.0..=MAX).contains(&val) {
+        val
+    } else {
+        let clamped = val.clamp(-32768.0, 32767.0);
+        tracing::warn!("[CFF] {val} does not fit a charstring number and is written as {clamped}.");
+        clamped
+    };
     let (intpart, fract) = modf(val);
     if fract == 0.0 {
         merge_cs2_int(blob, intpart as i32);
@@ -78,6 +96,29 @@ pub fn build_offset(val: i32) -> Buffer {
         (val >> 8 & 0xff) as u8,
         (val & 0xff) as u8,
     ])
+}
+#[cfg(test)]
+mod operand_range_tests {
+    use super::*;
+
+    fn written(val: f64) -> Vec<u8> {
+        let mut blob = Buffer::new();
+        merge_cs2_operand(&mut blob, val);
+        blob.data
+    }
+
+    // A number past 16 bits is clamped to the nearest one a charstring can
+    // hold, not written as 0 (#668 item 9).
+    #[test]
+    fn numbers_past_16_bits_are_clamped() {
+        assert_eq!(written(40000.0), written(32767.0));
+        assert_eq!(written(-70000.5), written(-32768.0));
+        assert_eq!(written(32768.0), written(32767.0));
+        assert_eq!(written(32767.0), [28, 0x7f, 0xff]);
+        assert_eq!(written(-32768.0), [28, 0x80, 0x00]);
+        // In range, fractions keep their 16.16 form.
+        assert_eq!(written(-32767.5), [0xff, 0x80, 0x00, 0x80, 0x00]);
+    }
 }
 #[cfg(test)]
 mod modf_tests {
