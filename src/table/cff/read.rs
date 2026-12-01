@@ -487,7 +487,22 @@ fn name_glyphs_according_to_cff(meta: &CffTable, glyphs: &mut GlyfTable, cff_fil
             .iter()
             .map(|r| (r.first, u32::from(r.nleft) + 1))
             .collect(),
-        _ => return,
+        // The predefined charsets (5176 §13, appendix C) are for fonts
+        // named by strings; a CID font always has its own.
+        _ if is_cid => return,
+        CffCharset::IsoAdobe => {
+            use crate::libcff::predefined_charsets::ISO_ADOBE_GLYPHS;
+            vec![(1, u32::from(ISO_ADOBE_GLYPHS) - 1)]
+        }
+        CffCharset::Expert | CffCharset::ExpertSubset => {
+            use crate::libcff::predefined_charsets::{EXPERT_SIDS, EXPERT_SUBSET_SIDS};
+            let sids: &[u16] = if matches!(cff_file.charsets, CffCharset::Expert) {
+                &EXPERT_SIDS
+            } else {
+                &EXPERT_SUBSET_SIDS
+            };
+            sids.iter().map(|&sid| (sid, 1)).collect()
+        }
     };
     let sids = ranges
         .into_iter()

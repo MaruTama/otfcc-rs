@@ -12,6 +12,7 @@ pub mod fdselect;
 pub mod index;
 pub mod opmean;
 pub mod parser;
+pub(crate) mod predefined_charsets;
 pub mod string;
 pub mod subr;
 pub mod value;
