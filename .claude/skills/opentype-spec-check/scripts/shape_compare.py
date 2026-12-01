@@ -4,7 +4,9 @@
 Usage: shape_compare.py ORIGINAL REBUILT [COUNT [MAX_LENGTH]]
 
 Needs `fonttools` and `uharfbuzz` (install them in a virtual environment
-outside the repository). The strings are drawn from the characters ORIGINAL
+outside the repository). COUNT is 5000 and MAX_LENGTH 8 by default;
+MAX_LENGTH is at least 2. A collection (TTC, OTC) is refused: extract the
+font to compare first. The strings are drawn from the characters ORIGINAL
 maps, each from a window of 80 neighbouring code points so that a string
 stays mostly within one script. Glyph IDs are compared, so REBUILT must keep
 the glyph order (otfccbuild does by default).
@@ -18,7 +20,7 @@ import random
 import sys
 
 import uharfbuzz as hb
-from fontTools.ttLib import TTFont
+from fontTools.ttLib import TTFont, TTLibError
 
 
 def shape(font, text):
@@ -34,21 +36,49 @@ def shape(font, text):
     return glyphs, positions
 
 
+def code_points_of(path):
+    """The characters `path` maps, without control characters (they shape
+    to nothing useful). Raises `ValueError` with a message for a file this
+    cannot use."""
+    try:
+        with open(path, "rb") as file:
+            if file.read(4) == b"ttcf":
+                raise ValueError(
+                    f"{path}: a font collection; extract the font to compare first"
+                )
+        font = TTFont(path, lazy=True)
+    except TTLibError as error:
+        raise ValueError(f"{path}: {error}") from error
+    except OSError as error:
+        raise ValueError(f"{path}: {error.strerror}") from error
+    cmap = font.getBestCmap() or {}
+    return sorted(c for c in cmap if c >= 0x20 and not 0x7F <= c < 0xA0)
+
+
 def main() -> int:
-    if len(sys.argv) < 3:
+    if not 3 <= len(sys.argv) <= 5:
         print(__doc__, file=sys.stderr)
         return 2
     original, rebuilt = sys.argv[1], sys.argv[2]
-    count = int(sys.argv[3]) if len(sys.argv) > 3 else 5000
-    max_length = int(sys.argv[4]) if len(sys.argv) > 4 else 8
-    # Control characters are left out: they shape to nothing useful.
-    code_points = sorted(
-        c
-        for c in TTFont(original).getBestCmap()
-        if c >= 0x20 and not 0x7F <= c < 0xA0
-    )
+    try:
+        count = int(sys.argv[3]) if len(sys.argv) > 3 else 5000
+        max_length = int(sys.argv[4]) if len(sys.argv) > 4 else 8
+    except ValueError:
+        print("COUNT and MAX_LENGTH must be whole numbers", file=sys.stderr)
+        return 2
+    # A string has at least two characters, so that rules between them
+    # apply.
+    if count < 1 or max_length < 2:
+        print("COUNT must be at least 1 and MAX_LENGTH at least 2", file=sys.stderr)
+        return 2
+    try:
+        code_points = code_points_of(original)
+        code_points_of(rebuilt)
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 1
     if not code_points:
-        print("ORIGINAL maps no characters", file=sys.stderr)
+        print("ORIGINAL maps no characters (it has no usable cmap)", file=sys.stderr)
         return 1
     fonts = [
         hb.Font(hb.Face(open(path, "rb").read())) for path in (original, rebuilt)
