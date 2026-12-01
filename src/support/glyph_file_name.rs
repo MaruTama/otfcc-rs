@@ -17,10 +17,13 @@ use std::collections::HashSet;
 /// de-duplication counter and `.json` within common 255-byte limits.
 const MAX_STEM_LEN: usize = 200;
 
-/// The Windows device names that cannot be used as a file name part.
+/// The Windows device names that cannot be used as a file name part, as
+/// Microsoft's "Naming Files, Paths, and Namespaces" lists them. The ones
+/// with superscript digits (`com¹`, ...) cannot occur: a non-ASCII byte
+/// becomes `_` first.
 const RESERVED: &[&str] = &[
-    "con", "prn", "aux", "clock$", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7",
-    "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+    "con", "prn", "aux", "nul", "com0", "com1", "com2", "com3", "com4", "com5", "com6", "com7",
+    "com8", "com9", "lpt0", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
 ];
 
 /// Hands out a distinct file name for each glyph of one font.
@@ -113,6 +116,15 @@ mod tests {
         assert_eq!(
             names(&[b"con", b"aux.alt", b"conx"]),
             ["_con.json", "_aux.alt.json", "conx.json"]
+        );
+    }
+
+    // Windows reserves COM0 and LPT0 as well as 1 to 9 (#708).
+    #[test]
+    fn com0_and_lpt0_are_reserved_too() {
+        assert_eq!(
+            names(&[b"com0", b"lpt0.ss01", b"com10"]),
+            ["_com0.json", "_lpt0.ss01.json", "com10.json"]
         );
     }
 
