@@ -415,9 +415,10 @@ mod glyf_read_tests {
         // A fuzzer found this: `endPtsOfContours` has no rule against a
         // contour whose endpoint equals the running point total minus
         // one -- a zero-length contour, geometrically meaningless but
-        // arithmetically legal. `next_point` (the shared point-cursor
-        // walked while reading flags/coordinates) used to skip past only
-        // *one* exhausted contour per call; landing on a zero-length
+        // arithmetically legal. The cursor that once walked the contours
+        // while reading flags and coordinates (`next_point`, since
+        // replaced by one pass over the flattened contours) skipped past
+        // only *one* exhausted contour per call; landing on a zero-length
         // contour immediately after skipped nothing further and indexed
         // it at 0 anyway, panicking ("index out of bounds: the len is 0
         // but the index is 0").
@@ -425,8 +426,8 @@ mod glyf_read_tests {
         // Three contours, endPtsOfContours = [0, 0, 1]: contour 0 has 1
         // point (running total 0->1), contour 1 has 0 points (endpoint 0
         // against a running total of 1 gives length 0), contour 2 has 1
-        // point (running total 1->2). Reading the second of the 2 total
-        // flags must walk through contour 1 without landing on it.
+        // point (running total 1->2). The second of the 2 points must go
+        // to contour 2, past the empty contour 1.
         let mut data = [0u8; 28];
         data[0..2].copy_from_slice(&3i16.to_be_bytes()); // numberOfContours
         data[10..12].copy_from_slice(&0u16.to_be_bytes()); // endPts[0]
