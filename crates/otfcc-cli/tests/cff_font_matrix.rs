@@ -1,12 +1,10 @@
 //! A CFF FontMatrix [a b c d tx ty] maps (x, y) to (a·x + c·y + tx,
 //! b·x + d·y + ty), as PostScript defines it (PLRM 4.3.3); otfcc read it as
-//! (a·x + b·y, c·x + d·y), which slants the wrong way. In a CID font, a
-//! glyph's points go through its FD's matrix and then the Top DICT's; otfcc
-//! used the FD's alone (#668 item 7).
+//! (a·x + b·y, c·x + d·y), which slants the wrong way (#668). FreeType
+//! draws the test font's A with x moved by y, as here.
 //!
 //! `cff.matrix-slant.otf` is Cormorant's A with the matrix
-//! [0.001 0 0.0002 0.001 0 0]; `cid.matrix-top.otf` is KRName's first glyphs
-//! with an identity FD matrix and [0.002 0 0 0.002 0 0] in the Top DICT.
+//! [0.001 0 0.0002 0.001 0 0].
 #![allow(clippy::unwrap_used)]
 
 mod support;
@@ -49,18 +47,5 @@ fn a_slanted_matrix_moves_x_by_y() {
             (g.0 - e.0).abs() < 1.0 && (g.1 - e.1).abs() < 1e-6,
             "{g:?} for {e:?}"
         );
-    }
-}
-
-#[test]
-fn a_cid_fonts_top_matrix_applies_after_the_fd_matrix() {
-    let plain = dump(payload("KRName-Regular.otf"), "kr");
-    let top = dump(payload("cffspecial").join("cid.matrix-top.otf"), "top");
-    for name in [".notdef", "CID2"] {
-        let expected: Vec<(f64, f64)> = points(&plain["glyf"][name])
-            .into_iter()
-            .map(|(x, y)| (2.0 * x, 2.0 * y))
-            .collect();
-        assert_eq!(points(&top["glyf"][name]), expected, "{name}");
     }
 }

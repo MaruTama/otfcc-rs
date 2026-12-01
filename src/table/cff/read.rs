@@ -515,29 +515,18 @@ impl Affine {
     fn of(fm: &CffFontMatrix) -> Self {
         Affine([fm.a, fm.b, fm.c, fm.d, fm.x.kernel, fm.y.kernel])
     }
-    /// `self` after `first`: a point goes through `first`, then `self`.
-    fn after(self, first: Affine) -> Affine {
-        let [a, b, c, d, tx, ty] = self.0;
-        let [a1, b1, c1, d1, tx1, ty1] = first.0;
-        Affine([
-            a * a1 + c * b1,
-            b * a1 + d * b1,
-            a * c1 + c * d1,
-            b * c1 + d * d1,
-            a * tx1 + c * ty1 + tx,
-            b * tx1 + d * ty1 + ty,
-        ])
-    }
 }
 /// Applies a glyph's FontMatrix, scaled by `head.unitsPerEm`, to its
-/// outline: in a CID font its FD's matrix and then the Top DICT's (5176
-/// table 9, as FreeType combines them), otherwise the Top DICT's. Without
-/// a `head` table there is nothing to scale by, so the outline stays as is.
+/// outline: its FD's in a CID font, otherwise the Top DICT's. Without a
+/// `head` table there is nothing to scale by, so the outline stays as is.
+///
+/// A CID font's Top DICT matrix is not applied on top of the FD's: neither
+/// 5176 nor 5014 says how the two combine, and FreeType does not simply
+/// multiply them (it keeps the Top DICT matrix's shape but not its scale).
 pub(super) fn apply_cff_matrix(cff: &CffTable, glyf: &mut GlyfTable, head: Option<&HeadTable>) {
     let Some(head) = head else {
         return;
     };
-    let top = cff.font_matrix.as_deref().map(Affine::of);
     for gbox in glyf.iter_mut() {
         let g: &mut Glyph = gbox
             .as_mut()
@@ -545,12 +534,9 @@ pub(super) fn apply_cff_matrix(cff: &CffTable, glyf: &mut GlyfTable, head: Optio
         let fd = cff
             .fd_array
             .get(g.fd_select.index as usize)
-            .and_then(|fd| fd.font_matrix.as_deref())
-            .map(Affine::of);
-        let matrix = match (fd, top) {
-            (Some(fd), Some(top)) => top.after(fd),
-            (Some(only), None) | (None, Some(only)) => only,
-            (None, None) => continue,
+            .map_or(cff, |fd| &**fd);
+        let Some(matrix) = fd.font_matrix.as_deref().map(Affine::of) else {
+            continue;
         };
         let upm = f64::from(head.units_per_em);
         let [a, b, c, d, tx, ty] = matrix.0.map(|v| qround(upm * v));
