@@ -270,6 +270,12 @@ jobs:
   miri:
     runs-on: ubuntu-latest
     continue-on-error: true
+    # The tests take about two minutes under Miri. A test that builds a
+    # large input can take ten times as long as all the rest (one read
+    # 30,000 rules for ten minutes): mark it
+    # `#[cfg_attr(miri, ignore = "...")]` rather than let the job grow.
+    # Past this limit the job stops, so a new slow test shows up here.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -309,6 +315,12 @@ jobs:
       # catch that this list has gone stale, the same way `alloc.rs`'s own
       # doc comment going stale was caught by Stage M-21's fresh grep rather
       # than any automated check.
+      #
+      # The list has gone stale the other way since: only `ffi::dll` still
+      # has `unsafe` outside tests (`support::fmt`'s and otfcc-json's are in
+      # tests that Miri skips). The other modules are kept: Miri runs them
+      # unoptimized, with overflow checks the release test job does not
+      # have, for about a minute.
       #
       # All filters in ONE invocation, not a loop of 17: libtest ORs
       # multiple positional filter arguments (any test matching ANY of them

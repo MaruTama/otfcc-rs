@@ -887,6 +887,7 @@ mod table_wide_limit_tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "reads 1,200 genuine lookups; over a minute under Miri")]
     fn every_lookup_and_feature_is_read_however_many_there_are() {
         // Past the 300 lookups, 500 features and 300 lookups per feature
         // that used to be read; real fonts have more than each.

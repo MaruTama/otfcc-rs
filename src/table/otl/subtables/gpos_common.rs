@@ -335,6 +335,10 @@ mod read_anchor_and_value_tests {
     }
 
     #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "checks all 65,536 format words; over a minute under Miri"
+    )]
     fn position_format_length_is_two_bytes_per_low_format_bit() {
         // The same per-bit count the removed 256-entry `BITS_IN` table
         // encoded, checked across every possible format word.

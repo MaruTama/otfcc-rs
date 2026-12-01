@@ -732,6 +732,10 @@ mod otl_read_gpos_pair_tests {
     }
 
     #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "reads a genuine 2,550-cell grid; half a minute under Miri"
+    )]
     fn format1_grid_within_the_cell_cap_is_read() {
         // 50 * 51 = 2,550 cells, well under the 2,000,000 cap.
         let data = format1_shared_pairset_table(50);
@@ -744,6 +748,10 @@ mod otl_read_gpos_pair_tests {
     }
 
     #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "reads genuine 2,550-cell grids; over a minute under Miri"
+    )]
     fn format1_grids_across_subtables_draw_on_one_table_wide_allowance() {
         // Each subtable has 2,550 cells, but the table's allowance (5,500)
         // only covers two of them.
