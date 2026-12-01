@@ -68,25 +68,34 @@ fn fd_to_json(table: &CffTable) -> BuiltValue {
         _cff.push_field(b"isCID", BuiltValue::Bool(table.is_cid));
     }
     if !table.version.is_empty() {
-        _cff.push_field(b"version", json_from_sds(&table.version));
+        _cff.push_field(b"version", BuiltValue::Str(latin1_to_utf8(&table.version)));
     }
     if !table.notice.is_empty() {
-        _cff.push_field(b"notice", json_from_sds(&table.notice));
+        _cff.push_field(b"notice", BuiltValue::Str(latin1_to_utf8(&table.notice)));
     }
     if !table.copyright.is_empty() {
-        _cff.push_field(b"copyright", json_from_sds(&table.copyright));
+        _cff.push_field(
+            b"copyright",
+            BuiltValue::Str(latin1_to_utf8(&table.copyright)),
+        );
     }
     if !table.font_name.is_empty() {
         _cff.push_field(b"fontName", json_from_sds(&table.font_name));
     }
     if !table.full_name.is_empty() {
-        _cff.push_field(b"fullName", json_from_sds(&table.full_name));
+        _cff.push_field(
+            b"fullName",
+            BuiltValue::Str(latin1_to_utf8(&table.full_name)),
+        );
     }
     if !table.family_name.is_empty() {
-        _cff.push_field(b"familyName", json_from_sds(&table.family_name));
+        _cff.push_field(
+            b"familyName",
+            BuiltValue::Str(latin1_to_utf8(&table.family_name)),
+        );
     }
     if !table.weight.is_empty() {
-        _cff.push_field(b"weight", json_from_sds(&table.weight));
+        _cff.push_field(b"weight", BuiltValue::Str(latin1_to_utf8(&table.weight)));
     }
     if table.is_fixed_pitch {
         _cff.push_field(b"isFixedPitch", BuiltValue::Bool(table.is_fixed_pitch));

@@ -31,6 +31,15 @@ fn pd_from_json(dump: Option<&ParsedValue>) -> Option<Box<CffPrivateDict>> {
     pd_box.initial_random_seed = dump.get_num(b"initialRandomSeed");
     Some(pd_box)
 }
+/// A string of the top DICT, given as UTF-8 in the JSON and stored as
+/// Latin-1 (see `utf8_to_latin1`). `fontName` and the CID registry and
+/// ordering are ASCII by the specification and are not converted: the
+/// font name also names an FD, which glyphs refer to.
+fn latin1_field(dump: &ParsedValue, key: &[u8]) -> Vec<u8> {
+    dump.get_bytes(key)
+        .map(|text| utf8_to_latin1(text, &String::from_utf8_lossy(key)))
+        .unwrap_or_default()
+}
 // Builds the whole tree of `CffTable`/`fd_array` children as owned local
 // values first, `Box`ing each one only once it's fully populated.
 fn fd_from_json(dump: Option<&ParsedValue>, options: &Options, top_level: bool) -> Box<CffTable> {
@@ -38,13 +47,13 @@ fn fd_from_json(dump: Option<&ParsedValue>, options: &Options, top_level: bool) 
     let Some(dump) = dump.filter(|v| v.as_object().is_some()) else {
         return table;
     };
-    table.version = dump.get_bytes_owned(b"version").unwrap_or_default();
-    table.notice = dump.get_bytes_owned(b"notice").unwrap_or_default();
-    table.copyright = dump.get_bytes_owned(b"copyright").unwrap_or_default();
+    table.version = latin1_field(dump, b"version");
+    table.notice = latin1_field(dump, b"notice");
+    table.copyright = latin1_field(dump, b"copyright");
     table.font_name = dump.get_bytes_owned(b"fontName").unwrap_or_default();
-    table.full_name = dump.get_bytes_owned(b"fullName").unwrap_or_default();
-    table.family_name = dump.get_bytes_owned(b"familyName").unwrap_or_default();
-    table.weight = dump.get_bytes_owned(b"weight").unwrap_or_default();
+    table.full_name = latin1_field(dump, b"fullName");
+    table.family_name = latin1_field(dump, b"familyName");
+    table.weight = latin1_field(dump, b"weight");
     table.is_fixed_pitch = dump.get_bool(b"isFixedPitch");
     table.italic_angle = dump.get_num(b"italicAngle");
     table.underline_position = dump.get_num_or(b"underlinePosition", -100.0);
