@@ -16,6 +16,43 @@ use crate::table::glyf::{GlyfTable, Glyph};
 
 use crate::vf::vq::VQ;
 
+/// A CFF string read as Latin-1, as fontTools reads it, and given as UTF-8
+/// text. CFF strings are 8-bit with no stated encoding; fonts put Latin-1
+/// in them (© as 0xA9 in a notice).
+pub(crate) fn latin1_to_utf8(bytes: &[u8]) -> Vec<u8> {
+    bytes
+        .iter()
+        .map(|&b| char::from(b))
+        .collect::<String>()
+        .into_bytes()
+}
+
+/// UTF-8 text as the Latin-1 bytes of a CFF string. A character past
+/// U+00FF becomes `?`, with a warning naming `what`. Bytes that are not
+/// UTF-8, as a dump from before strings were converted holds, are kept as
+/// they are.
+pub(crate) fn utf8_to_latin1(text: &[u8], what: &str) -> Vec<u8> {
+    let Ok(text) = std::str::from_utf8(text) else {
+        return text.to_vec();
+    };
+    let mut missing = 0usize;
+    let bytes = text
+        .chars()
+        .map(|c| {
+            u8::try_from(u32::from(c)).unwrap_or_else(|_| {
+                missing += 1;
+                b'?'
+            })
+        })
+        .collect();
+    if missing > 0 {
+        tracing::warn!(
+            "[CFF] {missing} characters of {what} are not in Latin-1 and are written as '?'."
+        );
+    }
+    bytes
+}
+
 #[derive(Clone, Debug)]
 pub struct CffFontMatrix {
     pub a: Scale,
@@ -350,5 +387,24 @@ mod cff_matrix_no_head_regression_tests {
         let point = &glyf[0].as_ref().unwrap().contours[0][0];
         assert_eq!(point.x.kernel, 10.0, "no head table means no scaling");
         assert_eq!(point.y.kernel, 10.0, "no head table means no scaling");
+    }
+}
+
+#[cfg(test)]
+mod latin1_tests {
+    use super::*;
+
+    #[test]
+    fn every_byte_survives_a_round_trip() {
+        let bytes: Vec<u8> = (0..=255).collect();
+        let text = latin1_to_utf8(&bytes);
+        assert!(std::str::from_utf8(&text).is_ok());
+        assert_eq!(utf8_to_latin1(&text, "test"), bytes);
+    }
+
+    // A dump from before #733 holds the raw bytes, which are not UTF-8.
+    #[test]
+    fn raw_bytes_of_an_old_dump_are_kept() {
+        assert_eq!(utf8_to_latin1(b"\xA9 2020", "test"), b"\xA9 2020");
     }
 }
