@@ -618,15 +618,9 @@ fn decide_advance(il: &mut CffCharstringIl, j: u32, mut _optimize_level: u8) -> 
     if r != 0 {
         return r;
     }
-    r = opop_roll(il, j, OP_HSTEMHM, 0, OP_HINTMASK, OP_HINTMASK);
-    if r != 0 {
-        return r;
-    }
+    // Only a vstemhm may be left out right before a mask (5177 §4.3): a
+    // reader takes the stems before a mask for vertical ones (#748).
     r = opop_roll(il, j, OP_VSTEMHM, 0, OP_HINTMASK, OP_HINTMASK);
-    if r != 0 {
-        return r;
-    }
-    r = opop_roll(il, j, OP_HSTEMHM, 0, OP_CNTRMASK, OP_CNTRMASK);
     if r != 0 {
         return r;
     }
@@ -734,6 +728,45 @@ mod cff_compile_glyph_to_il_tests {
     // 30 horizontal and 50 vertical stems with a width: no operator takes
     // more than the 48 operands the stack holds, the vertical ones stay
     // vertical, and every stem keeps its place (#668 item 6).
+    // Only the vstem operator may be left out before a mask (5177 §4.3):
+    // an hstemhm right before one stays, or a reader takes its stems for
+    // vertical ones (#748). A vstemhm right before one may go.
+    #[test]
+    fn hstemhm_before_a_mask_is_kept() {
+        let stem = |position: f64| crate::table::glyf::PostscriptStemDef {
+            position,
+            width: 20.0,
+            map: 0,
+        };
+        let operators = |g: &crate::table::glyf::Glyph| -> Vec<i32> {
+            let mut il = compile_glyph_to_il(g, 0, 0);
+            let options = crate::support::options::Options {
+                cff_roll_char_string: true,
+                ..Default::default()
+            };
+            optimize_il(&mut il, &options);
+            il.instr
+                .iter()
+                .filter(|i| i.kind == CffInstructionType::Operator)
+                .map(|i| i.i())
+                .collect()
+        };
+        let mut g = new_glyf_glyph();
+        g.stem_h = vec![stem(0.0), stem(300.0)];
+        let mut mask = crate::table::glyf::PostscriptHintMask {
+            contours_before: 0,
+            points_before: 0,
+            mask_h: Default::default(),
+            mask_v: Default::default(),
+        };
+        mask.mask_h.set(0, true);
+        g.hint_masks.push(mask);
+        assert_eq!(operators(&g)[..2], [OP_HSTEMHM.0, OP_HINTMASK.0]);
+        // With vertical stems as well, the vstemhm before the mask goes.
+        g.stem_v = vec![stem(50.0)];
+        assert_eq!(operators(&g)[..2], [OP_HSTEMHM.0, OP_HINTMASK.0]);
+    }
+
     #[test]
     fn many_stems_are_split_across_operators_the_way_they_are_read() {
         let stem = |position: f64| crate::table::glyf::PostscriptStemDef {

@@ -46,9 +46,8 @@ pub(super) fn op_stem_hints(
 }
 
 /// `hintmask`/`cntrmask`: one bit per stem hint, in bytes that follow the
-/// operator in the CharString. Operands before it are stem hints too:
-/// vertical ones when some stems were declared already (the implicit
-/// `vstem` after `hstem`s), horizontal otherwise. Returns the number of
+/// operator in the CharString. Operands before it are vertical stem hints
+/// (the `vstem` that may be left out before a mask). Returns the number of
 /// mask bytes read, or `None` when the CharString ends before them.
 pub(super) fn op_hint_mask(
     stack: &mut CffStack,
@@ -56,8 +55,10 @@ pub(super) fn op_hint_mask(
     op: i32,
     mask_bytes: &[u8],
 ) -> Option<u32> {
-    let vertical = stack.stem > 0;
-    read_stem_hints(stack, outline, vertical);
+    // Stems right before a mask, with no operator of their own, are
+    // vertical: 5177 §4.3 lets only vstem be left out there, whether or
+    // not stems came before (#748).
+    read_stem_hints(stack, outline, true);
     let mask_length = stack.stem.div_ceil(8);
     // The mask bytes never go through `decode_cs2_token`'s bounds
     // checking, and `mask_length` follows the stem count: a fuzz-found
