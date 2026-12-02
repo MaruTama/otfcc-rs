@@ -1,0 +1,28 @@
+# The real fonts compare-builds.sh is run over, besides tests/payload.
+# One per line: an npm package at an exact version, and the font file in it.
+# scripts/fetch-corpus.sh downloads them; they are not committed.
+@expo-google-fonts/amiri@0.4.1 400Regular/Amiri_400Regular.ttf
+@expo-google-fonts/aref-ruqaa@0.4.1 400Regular/ArefRuqaa_400Regular.ttf
+@expo-google-fonts/cormorant-garamond@0.4.1 400Regular/CormorantGaramond_400Regular.ttf
+@expo-google-fonts/eb-garamond@0.4.3 400Regular/EBGaramond_400Regular.ttf
+@expo-google-fonts/gulzar@0.4.2 400Regular/Gulzar_400Regular.ttf
+@expo-google-fonts/inter@0.4.2 400Regular/Inter_400Regular.ttf
+@expo-google-fonts/libertinus-serif@0.4.0 400Regular/LibertinusSerif_400Regular.ttf
+@expo-google-fonts/noto-naskh-arabic@0.4.5 400Regular/NotoNaskhArabic_400Regular.ttf
+@expo-google-fonts/noto-sans@0.4.2 400Regular/NotoSans_400Regular.ttf
+@expo-google-fonts/noto-sans-balinese@0.4.1 400Regular/NotoSansBalinese_400Regular.ttf
+@expo-google-fonts/noto-sans-bengali@0.4.4 400Regular/NotoSansBengali_400Regular.ttf
+@expo-google-fonts/noto-sans-devanagari@0.4.2 400Regular/NotoSansDevanagari_400Regular.ttf
+@expo-google-fonts/noto-sans-duployan@0.4.1 400Regular/NotoSansDuployan_400Regular.ttf
+@expo-google-fonts/noto-sans-javanese@0.4.2 400Regular/NotoSansJavanese_400Regular.ttf
+@expo-google-fonts/noto-sans-jp@0.4.4 400Regular/NotoSansJP_400Regular.ttf
+@expo-google-fonts/noto-sans-khmer@0.4.3 400Regular/NotoSansKhmer_400Regular.ttf
+@expo-google-fonts/noto-sans-mongolian@0.4.2 400Regular/NotoSansMongolian_400Regular.ttf
+@expo-google-fonts/noto-sans-myanmar@0.4.2 400Regular/NotoSansMyanmar_400Regular.ttf
+@expo-google-fonts/noto-sans-tamil@0.4.3 400Regular/NotoSansTamil_400Regular.ttf
+@expo-google-fonts/noto-serif@0.4.2 400Regular/NotoSerif_400Regular.ttf
+@expo-google-fonts/noto-serif-khmer@0.4.1 400Regular/NotoSerifKhmer_400Regular.ttf
+@expo-google-fonts/noto-serif-tibetan@0.4.2 400Regular/NotoSerifTibetan_400Regular.ttf
+@expo-google-fonts/reem-kufi@0.4.2 400Regular/ReemKufi_400Regular.ttf
+@expo-google-fonts/scheherazade-new@0.4.3 400Regular/ScheherazadeNew_400Regular.ttf
+@expo-google-fonts/source-serif-4@0.4.2 400Regular/SourceSerif4_400Regular.ttf
