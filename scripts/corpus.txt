@@ -1,28 +1,29 @@
 # The real fonts compare-builds.sh is run over, besides tests/payload.
-# One per line: an npm package at an exact version, and the font file in it.
+# One per line: an npm package at an exact version, the font file in it, and
+# the file's SHA-256, which fetch-corpus.sh checks.
 # scripts/fetch-corpus.sh downloads them; they are not committed.
-@expo-google-fonts/amiri@0.4.1 400Regular/Amiri_400Regular.ttf
-@expo-google-fonts/aref-ruqaa@0.4.1 400Regular/ArefRuqaa_400Regular.ttf
-@expo-google-fonts/cormorant-garamond@0.4.1 400Regular/CormorantGaramond_400Regular.ttf
-@expo-google-fonts/eb-garamond@0.4.3 400Regular/EBGaramond_400Regular.ttf
-@expo-google-fonts/gulzar@0.4.2 400Regular/Gulzar_400Regular.ttf
-@expo-google-fonts/inter@0.4.2 400Regular/Inter_400Regular.ttf
-@expo-google-fonts/libertinus-serif@0.4.0 400Regular/LibertinusSerif_400Regular.ttf
-@expo-google-fonts/noto-naskh-arabic@0.4.5 400Regular/NotoNaskhArabic_400Regular.ttf
-@expo-google-fonts/noto-sans@0.4.2 400Regular/NotoSans_400Regular.ttf
-@expo-google-fonts/noto-sans-balinese@0.4.1 400Regular/NotoSansBalinese_400Regular.ttf
-@expo-google-fonts/noto-sans-bengali@0.4.4 400Regular/NotoSansBengali_400Regular.ttf
-@expo-google-fonts/noto-sans-devanagari@0.4.2 400Regular/NotoSansDevanagari_400Regular.ttf
-@expo-google-fonts/noto-sans-duployan@0.4.1 400Regular/NotoSansDuployan_400Regular.ttf
-@expo-google-fonts/noto-sans-javanese@0.4.2 400Regular/NotoSansJavanese_400Regular.ttf
-@expo-google-fonts/noto-sans-jp@0.4.4 400Regular/NotoSansJP_400Regular.ttf
-@expo-google-fonts/noto-sans-khmer@0.4.3 400Regular/NotoSansKhmer_400Regular.ttf
-@expo-google-fonts/noto-sans-mongolian@0.4.2 400Regular/NotoSansMongolian_400Regular.ttf
-@expo-google-fonts/noto-sans-myanmar@0.4.2 400Regular/NotoSansMyanmar_400Regular.ttf
-@expo-google-fonts/noto-sans-tamil@0.4.3 400Regular/NotoSansTamil_400Regular.ttf
-@expo-google-fonts/noto-serif@0.4.2 400Regular/NotoSerif_400Regular.ttf
-@expo-google-fonts/noto-serif-khmer@0.4.1 400Regular/NotoSerifKhmer_400Regular.ttf
-@expo-google-fonts/noto-serif-tibetan@0.4.2 400Regular/NotoSerifTibetan_400Regular.ttf
-@expo-google-fonts/reem-kufi@0.4.2 400Regular/ReemKufi_400Regular.ttf
-@expo-google-fonts/scheherazade-new@0.4.3 400Regular/ScheherazadeNew_400Regular.ttf
-@expo-google-fonts/source-serif-4@0.4.2 400Regular/SourceSerif4_400Regular.ttf
+@expo-google-fonts/amiri@0.4.1 400Regular/Amiri_400Regular.ttf d26cd95609ed51b6419e3c7d4a066cb9fac7b73117868622f5b7f03998c68568
+@expo-google-fonts/aref-ruqaa@0.4.1 400Regular/ArefRuqaa_400Regular.ttf 771eb4cebdaa7f7fc3c932cd7555c635f42ac2393e3019f886dbdc23450821bd
+@expo-google-fonts/cormorant-garamond@0.4.1 400Regular/CormorantGaramond_400Regular.ttf 7b99138ffa3baab8616d8491dc6d75961c5ae568b206c5031fbc7bb127385428
+@expo-google-fonts/eb-garamond@0.4.3 400Regular/EBGaramond_400Regular.ttf d5baed6e48bf4c99a770e6edc86ddaf67942bb1850491ed54f94d5c2c213531e
+@expo-google-fonts/gulzar@0.4.2 400Regular/Gulzar_400Regular.ttf 5417e56662b2a069d5fe40b54c7e522c9138d3720f1a42f84d168644d32536a2
+@expo-google-fonts/inter@0.4.2 400Regular/Inter_400Regular.ttf a414b48aa577ef2c62ebb135341ddeef33ee26a4f5dc9f787f93c1aab08ebb50
+@expo-google-fonts/libertinus-serif@0.4.0 400Regular/LibertinusSerif_400Regular.ttf cf4d09a551e0813a9c73e373d224dfc9bbb46b8193d3c2f063b5d88c9cc2f17a
+@expo-google-fonts/noto-naskh-arabic@0.4.5 400Regular/NotoNaskhArabic_400Regular.ttf 706b4580c025f6c75ec1c06013e17f00a23ec1780091b77a5a5b339469bda94d
+@expo-google-fonts/noto-sans@0.4.2 400Regular/NotoSans_400Regular.ttf fe8c022f48d8dd29f17b744d16f9346f4357e16f7d4f7be58b000ae7c291b614
+@expo-google-fonts/noto-sans-balinese@0.4.1 400Regular/NotoSansBalinese_400Regular.ttf 2e48f43a75b940116f5c77615ceaf0530c7bf1171c713799aab700e217835764
+@expo-google-fonts/noto-sans-bengali@0.4.4 400Regular/NotoSansBengali_400Regular.ttf 6826d9667972f0f96e48c46f7a24e70afe97205032e6295cfb1f13fbbb8b90a3
+@expo-google-fonts/noto-sans-devanagari@0.4.2 400Regular/NotoSansDevanagari_400Regular.ttf 30f20b135b2b7b8c370ea30dd8c88f5174c1209f0373534ad4c814717f375b9e
+@expo-google-fonts/noto-sans-duployan@0.4.1 400Regular/NotoSansDuployan_400Regular.ttf 0b8cccfefe7b39d0f5ad2c504e5d345b89754825c45deb319370417ede9569b9
+@expo-google-fonts/noto-sans-javanese@0.4.2 400Regular/NotoSansJavanese_400Regular.ttf 5c8128e4cb6da1a55e99e01e9579d5ade1fcd5be77a8113b6f72a52ce4c5fde8
+@expo-google-fonts/noto-sans-jp@0.4.4 400Regular/NotoSansJP_400Regular.ttf 6255ea4692e97ef27330304fb96fd650f9111f868cd585fcf2802d42823930e5
+@expo-google-fonts/noto-sans-khmer@0.4.3 400Regular/NotoSansKhmer_400Regular.ttf fff6f415386616d8d99c4f64b876e54e6e231dc0c007c87a61b254b3795957f9
+@expo-google-fonts/noto-sans-mongolian@0.4.2 400Regular/NotoSansMongolian_400Regular.ttf 009317e64d43aae7daa08657d1dd0259c5f603faba1ee8f4b4d729b8c462864d
+@expo-google-fonts/noto-sans-myanmar@0.4.2 400Regular/NotoSansMyanmar_400Regular.ttf 52c27fe2643e3e34bae3b3d8865f6a2400e8c955d1adbe311979ea012116eb13
+@expo-google-fonts/noto-sans-tamil@0.4.3 400Regular/NotoSansTamil_400Regular.ttf f26d8b66bf6f38dd9af6326a52188fa1a8a0b9b2905c4bd7e07c865f65a85d79
+@expo-google-fonts/noto-serif@0.4.2 400Regular/NotoSerif_400Regular.ttf a7e8ea1ab7e7d368b001c892d6148325fffc849a46e030e55e1bdc597bbe939d
+@expo-google-fonts/noto-serif-khmer@0.4.1 400Regular/NotoSerifKhmer_400Regular.ttf 6ff4a6ad86068da705e251669035dde48639852babb0e78b8e25f0df4ea58a34
+@expo-google-fonts/noto-serif-tibetan@0.4.2 400Regular/NotoSerifTibetan_400Regular.ttf 33bd11da711ad8fbf55e5df25f29e6ebdfce53424fb41d61c7c6b83c2ba948cf
+@expo-google-fonts/reem-kufi@0.4.2 400Regular/ReemKufi_400Regular.ttf 4c56bd87f087e7440212396585b40b7bfb721a5c4057aa30c7c58dd0b890a1c0
+@expo-google-fonts/scheherazade-new@0.4.3 400Regular/ScheherazadeNew_400Regular.ttf 5fbf17076f847b70bd44e9537777f6a32de7ba22a0769421cb541af39a02f3f7
+@expo-google-fonts/source-serif-4@0.4.2 400Regular/SourceSerif4_400Regular.ttf c8f9ad25c4ccb22953933af7cd50eb0cdaa7d09982f6c999a3727cb27592a6d0

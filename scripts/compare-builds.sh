@@ -10,6 +10,7 @@
 #   DUMP DIFF name      the two builds dump the font differently
 #   BUILD DIFF name     the two builds build the old dump differently
 #   EXIT DIFF ...       one build failed where the other did not
+#   BOTH FAIL ...       both builds failed alike, so nothing was compared
 #
 # A change that is meant to keep behaviour must print none. A change that is
 # meant to alter it prints the fonts it alters, which the PR then names.
@@ -28,9 +29,9 @@
 #       tests/payload/cffspecial/*.otf target/corpus/*
 #
 # Exits 0 when nothing differs, 1 when something does, and 2 when it could
-# not compare: a FONT that is not a file, a build that is missing. A FONT
-# that is missing is never skipped, so a mistyped path cannot pass for "no
-# difference".
+# not compare: a FONT that is not a file, a build that is missing, a step
+# both builds fail. Neither a missing FONT nor one that no build can read is
+# skipped, so neither can pass for "no difference".
 set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
 base=origin/master old='' new="$root/target/release" work=''
@@ -87,7 +88,7 @@ else
 fi
 # A font that makes a build hang is a finding, not a reason to wait forever.
 limit() { if command -v timeout >/dev/null; then timeout 300 "$@"; else "$@"; fi; }
-differing=0 n=0
+differing=0 failing=0 n=0
 for font in "$@"; do
   n=$((n + 1))
   name=$(basename "$font")
@@ -100,6 +101,9 @@ for font in "$@"; do
     if [ $old_status -ne $new_status ]; then
       echo "EXIT DIFF dump $name$hints: $old_status became $new_status"
       differing=$((differing + 1))
+    elif [ $old_status -ne 0 ]; then
+      echo "BOTH FAIL dump $name$hints: exit status $old_status"
+      failing=$((failing + 1))
     fi
     if [ -f "$work/$tag.old.json" ] || [ -f "$work/$tag.new.json" ]; then
       if ! cmp -s "$work/$tag.old.json" "$work/$tag.new.json"; then
@@ -115,6 +119,9 @@ for font in "$@"; do
       if [ $old_status -ne $new_status ]; then
         echo "EXIT DIFF build $name$hints: $old_status became $new_status"
         differing=$((differing + 1))
+      elif [ $old_status -ne 0 ]; then
+        echo "BOTH FAIL build $name$hints: exit status $old_status"
+        failing=$((failing + 1))
       elif ! cmp -s "$work/$tag.old.bin" "$work/$tag.new.bin"; then
         echo "BUILD DIFF $name$hints"
         differing=$((differing + 1))
@@ -123,5 +130,7 @@ for font in "$@"; do
     rm -f "$work/$tag".*
   done
 done
-echo "$n fonts compared, $differing differ"
-[ $differing -eq 0 ]
+echo "$n fonts compared, $differing differ, $failing failed in both builds"
+if [ $differing -ne 0 ]; then exit 1; fi
+if [ $failing -ne 0 ]; then exit 2; fi
+exit 0
