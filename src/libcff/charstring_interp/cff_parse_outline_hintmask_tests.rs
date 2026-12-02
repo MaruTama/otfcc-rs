@@ -127,8 +127,8 @@ fn chained_hstem_operators_past_255_do_not_wrap_the_hint_count() {
 // no stem came before them. They were read as hstems when none had (#748).
 #[test]
 fn stems_implied_by_a_hintmask_are_vertical() {
-    // 10 20 hintmask 0x80, then 30 40 50 60 hstemhm is not there: the
-    // charstring is just the implied stem and its mask.
+    // `10 20 hintmask 0x80`: one stem with no operator of its own, and
+    // the mask that turns it on; no stem operator comes before.
     let data: Vec<u8> = vec![149, 159, 19, 0x80];
     let gsubr = empty_cff_index();
     let lsubr = empty_cff_index();
