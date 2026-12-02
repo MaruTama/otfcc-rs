@@ -121,3 +121,47 @@ fn chained_hstem_operators_past_255_do_not_wrap_the_hint_count() {
     assert_eq!(ctx.g.stem_h.len(), 256);
     assert_eq!(stack.stem, 256);
 }
+
+// Stem values right before a hintmask with no stem operator are vstems
+// (5177 §4.3: only the vstem operator may be left out there), even when
+// no stem came before them. They were read as hstems when none had (#748).
+#[test]
+fn stems_implied_by_a_hintmask_are_vertical() {
+    // 10 20 hintmask 0x80, then 30 40 50 60 hstemhm is not there: the
+    // charstring is just the implied stem and its mask.
+    let data: Vec<u8> = vec![149, 159, 19, 0x80];
+    let gsubr = empty_cff_index();
+    let lsubr = empty_cff_index();
+    let mut stack = CffStack {
+        stack: vec![CffValue::Unset; 512],
+        transient: [CffValue::Unset; TYPE2_TRANSIENT_ARRAY],
+        index: 0,
+        stem: 0,
+    };
+    let mut total_calls: u32 = 0;
+    let mut g = new_glyf_glyph();
+    let mut ctx = OutlineBuilderContext {
+        g: &mut g,
+        j_contour: 0,
+        j_point: 0,
+        default_width_x: 0.0,
+        nominal_width_x: 0.0,
+        defined_h_stems: 0,
+        defined_v_stems: 0,
+        defined_hint_masks: 0,
+        defined_contour_masks: 0,
+        randx: 0,
+    };
+    parse_outline(
+        &data,
+        &gsubr,
+        &lsubr,
+        &mut stack,
+        &mut ctx,
+        0,
+        &mut total_calls,
+    );
+    assert!(g.stem_h.is_empty());
+    assert_eq!(g.stem_v.len(), 1);
+    assert_eq!((g.stem_v[0].position, g.stem_v[0].width), (10.0, 20.0));
+}
