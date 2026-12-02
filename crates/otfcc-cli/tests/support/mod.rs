@@ -189,3 +189,5 @@ pub fn run_ok(label: &str, program: &Path, args: &[&std::ffi::OsStr]) {
         program.display()
     );
 }
+
+// Trial change: does CI start for a pull request that touches only crates/?
