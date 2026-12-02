@@ -203,6 +203,41 @@ fn callback_extract_fd(
 pub(crate) fn callback_draw_setwidth(context: &mut OutlineBuilderContext, width: f64) {
     context.g.advance_width = vq_create_still(width as Pos + context.nominal_width_x as Pos);
 }
+/// Draws a seac: the base glyph of Standard Encoding code `bchar` and the
+/// accent of code `achar` moved by (`adx`, `ady`), as two components named
+/// by those codes' glyph names. CFF has no components, so the build draws
+/// them into the glyph again; a code with no name, or a name the font does
+/// not have, is left out with a warning when the glyphs are resolved.
+pub(crate) fn callback_draw_seac(
+    context: &mut OutlineBuilderContext,
+    adx: f64,
+    ady: f64,
+    bchar: f64,
+    achar: f64,
+) {
+    use crate::libcff::standard_encoding::STANDARD_ENCODING;
+    use crate::support::handle::{Handle, HandleState};
+    let name_of = |code: f64| -> Option<&'static str> {
+        let code = code as i64;
+        let name = *STANDARD_ENCODING.get(usize::try_from(code).ok()?)?;
+        (!name.is_empty()).then_some(name)
+    };
+    for (code, x, y) in [(bchar, 0.0, 0.0), (achar, adx, ady)] {
+        let Some(name) = name_of(code) else {
+            tracing::warn!(
+                "[CFF] seac code {code} names no Standard Encoding glyph; it is left out."
+            );
+            continue;
+        };
+        let mut component = crate::table::glyf::glyf_component_reference_empty();
+        component.glyph = Handle::new(HandleState::Name, 0, name.as_bytes().to_vec());
+        component.a = 1.0;
+        component.d = 1.0;
+        *component.x.borrow_mut() = vq_create_still(x as Pos);
+        *component.y.borrow_mut() = vq_create_still(y as Pos);
+        context.g.references.push(component);
+    }
+}
 /// Starts a new, empty contour; later points go into it.
 pub(crate) fn callback_draw_next_contour(context: &mut OutlineBuilderContext) {
     context.g.contours.push(Vec::new());
