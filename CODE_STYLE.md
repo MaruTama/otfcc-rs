@@ -62,13 +62,11 @@ cargo clippy --workspace --all-targets -- -D warnings   # also: no bare unwrap()
 cargo doc --workspace --no-deps          # broken or private doc links fail
 ```
 
-For a change to what a table reads or writes, also ask other tools whether
-the output is right (needs `fonttools`; `uharfbuzz` and `opentype-sanitizer`
-add their checks):
-
-```
-python scripts/spec-check.py --known scripts/spec-check-known.txt tests/payload/*.ttf tests/payload/*.otf
-```
+Those show that the code is in order. They do not show that a change to
+what the tools read or write is right. For that, follow the `verify` skill
+(`.claude/skills/verify/SKILL.md`): compare the dumps and the built fonts
+with master's over the corpus, check the result with other tools, and
+drive the feature the change touched.
 
 `jevlint --ast-only` (local, no API key) can point at long functions and
 `unwrap`. Its model-based checks send code to an external service and need
