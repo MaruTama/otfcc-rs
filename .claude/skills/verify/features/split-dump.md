@@ -29,6 +29,8 @@ Preconditions: the baseline of [README.md](README.md); `rm -rf target/verify/spl
 
 ## Gotchas
 
+- `otfccdump --format v2` refuses an output directory that exists and is
+  not empty (exit status 1). Remove it first, as the preconditions do.
 - A glyph's file name is not its name: upper-case letters get a `_`
   after them, unsafe characters become `_`, and a Windows device name gets
   a `_` in front. The glyph's real name is the key in `font.json`.

@@ -41,6 +41,7 @@ Preconditions: the baseline of [README.md](README.md); `mkdir -p target/verify/b
   id in such a font; `draw_glyph.py` takes an id.
 - A CFF glyph's `references` are drawn into it as contours, since CFF has
   no components. The built font has no reference to find.
-- A value that does not fit its field (an advance past 16 bits, a
-  charstring number past ±32767) is clamped with a warning on stderr, and
-  the exit status is still 0.
+- A CFF coordinate or width past ±32767 is written as the nearest number
+  that fits, with a `[WARNING]` on stderr, and the exit status is still 0.
+  An advance past 65535 is written to `hmtx` as 65535 with no warning of
+  its own.
