@@ -52,19 +52,25 @@ impl StemMask {
     /// The number of stems a mask can hold.
     pub const LEN: usize = 256;
 
-    /// Whether stem `i` is on. Panics for `i >= 256`, as indexing the
-    /// array it replaces did.
+    /// Whether stem `i` is on. A stem past the first 256 has no flag and
+    /// is off: a glyph can have more stems than a mask holds, and the
+    /// masks are renumbered and written over all of them.
     pub fn get(&self, i: usize) -> bool {
-        self.0[i / 64] >> (i % 64) & 1 != 0
+        self.0
+            .get(i / 64)
+            .is_some_and(|word| word >> (i % 64) & 1 != 0)
     }
 
-    /// Turns stem `i` on or off. Panics for `i >= 256`.
+    /// Turns stem `i` on or off; does nothing for a stem past the first
+    /// 256, which has no flag.
     pub fn set(&mut self, i: usize, on: bool) {
         let bit = 1 << (i % 64);
-        if on {
-            self.0[i / 64] |= bit;
-        } else {
-            self.0[i / 64] &= !bit;
+        if let Some(word) = self.0.get_mut(i / 64) {
+            if on {
+                *word |= bit;
+            } else {
+                *word &= !bit;
+            }
         }
     }
 
@@ -921,9 +927,18 @@ mod stem_mask_tests {
         assert_eq!(mask.bits().filter(|&b| b).count(), 7);
     }
 
+    // A stem past the 256 a mask holds has no flag: it reads as off and
+    // setting it changes nothing. It used to panic, which a glyph with more
+    // stems and a mask reached when the masks were renumbered.
     #[test]
-    #[should_panic]
-    fn stem_256_is_out_of_range() {
-        StemMask::default().get(256);
+    fn stems_past_the_mask_are_off() {
+        let mut mask = StemMask::default();
+        mask.set(255, true);
+        mask.set(256, true);
+        mask.set(4000, true);
+        assert!(mask.get(255));
+        assert!(!mask.get(256));
+        assert!(!mask.get(4000));
+        assert_eq!(mask.bits().filter(|&b| b).count(), 1);
     }
 }

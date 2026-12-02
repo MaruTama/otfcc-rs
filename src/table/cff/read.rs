@@ -17,6 +17,10 @@ use crate::libcff::{
     OP_STEM_SNAP_H, OP_STEM_SNAP_V, OP_STROKE_WIDTH, OP_UNDERLINE_POSITION, OP_UNDERLINE_THICKNESS,
     OP_VERSION, OP_WEIGHT, TYPE2_TRANSIENT_ARRAY,
 };
+use crate::libcff::{
+    OP_BASE_FONT_BLEND, OP_BASE_FONT_NAME, OP_CID_FONT_REVISION, OP_CID_FONT_TYPE,
+    OP_CID_FONT_VERSION, OP_PAINT_TYPE, OP_POST_SCRIPT, OP_UID_BASE, OP_UNIQUE_ID, OP_XUID,
+};
 use crate::support::primitives::{Arity, CffSid, GlyphId, Pos, Scale, ShapeId, TableId};
 use crate::table::glyf::{
     Contour, GlyfTable, Glyph, MaskList, Point, PostscriptHintMask, PostscriptStemDef, StemDefList,
@@ -32,7 +36,7 @@ use crate::libcff::value::cffnum;
 use crate::support::primitives::{from_fixed, to_fixed};
 use crate::table::glyf::{StemMask, new_glyf_glyph, table_glyf_create_n};
 use crate::vf::vq::{
-    vq_compare, vq_create_still, vq_inplace_plus, vq_neutral, vq_point_linear_tfm, vq_scale,
+    vq_compare, vq_create_still, vq_inplace_plus, vq_neutral, vq_point_linear_tfm,
 };
 
 /// Handles one operator of a Private DICT, storing it in the Private DICT of
@@ -118,6 +122,12 @@ fn callback_extract_fd(
     };
     // The operand `n` places below the top; only read once `top >= n` is known.
     let last = |n: usize| cffnum(stack[top as usize - n]);
+    // Every operand, in order (the arrays).
+    let all = || {
+        (0..usize::from(top))
+            .map(|j| cffnum(stack[j]))
+            .collect::<Vec<f64>>()
+    };
     // That operand as a string id, resolved against the String INDEX.
     let sid = |n: usize| get_cff_sid(last(n) as u16, &file.string).unwrap_or_default();
     match op {
@@ -169,6 +179,16 @@ fn callback_extract_fd(
             }
         }
         OP_CID_COUNT if top != 0 => meta.cid_count = last(1) as u32,
+        OP_CID_FONT_VERSION if top != 0 => meta.cid_font_version = last(1),
+        OP_CID_FONT_REVISION if top != 0 => meta.cid_font_revision = last(1),
+        OP_CID_FONT_TYPE if top != 0 => meta.cid_font_type = last(1),
+        OP_UID_BASE if top != 0 => meta.uid_base = last(1) as u32,
+        OP_PAINT_TYPE if top != 0 => meta.paint_type = last(1),
+        OP_UNIQUE_ID if top != 0 => meta.unique_id = Some(last(1)),
+        OP_XUID => meta.xuid = all(),
+        OP_POST_SCRIPT if top != 0 => meta.post_script = sid(1),
+        OP_BASE_FONT_NAME if top != 0 => meta.base_font_name = sid(1),
+        OP_BASE_FONT_BLEND => meta.base_font_blend = all(),
         OP_ROS if top >= 3 => {
             meta.is_cid = true;
             meta.cid_registry = sid(3);
@@ -182,6 +202,41 @@ fn callback_extract_fd(
 /// to the Private DICT's `nominalWidthX`, so that is added back here.
 pub(crate) fn callback_draw_setwidth(context: &mut OutlineBuilderContext, width: f64) {
     context.g.advance_width = vq_create_still(width as Pos + context.nominal_width_x as Pos);
+}
+/// Draws a seac: the base glyph of Standard Encoding code `bchar` and the
+/// accent of code `achar` moved by (`adx`, `ady`), as two components named
+/// by those codes' glyph names. CFF has no components, so the build draws
+/// them into the glyph again; a code with no name, or a name the font does
+/// not have, is left out with a warning when the glyphs are resolved.
+pub(crate) fn callback_draw_seac(
+    context: &mut OutlineBuilderContext,
+    adx: f64,
+    ady: f64,
+    bchar: f64,
+    achar: f64,
+) {
+    use crate::libcff::standard_encoding::STANDARD_ENCODING;
+    use crate::support::handle::{Handle, HandleState};
+    let name_of = |code: f64| -> Option<&'static str> {
+        let code = code as i64;
+        let name = *STANDARD_ENCODING.get(usize::try_from(code).ok()?)?;
+        (!name.is_empty()).then_some(name)
+    };
+    for (code, x, y) in [(bchar, 0.0, 0.0), (achar, adx, ady)] {
+        let Some(name) = name_of(code) else {
+            tracing::warn!(
+                "[CFF] seac code {code} names no Standard Encoding glyph; it is left out."
+            );
+            continue;
+        };
+        let mut component = crate::table::glyf::glyf_component_reference_empty();
+        component.glyph = Handle::new(HandleState::Name, 0, name.as_bytes().to_vec());
+        component.a = 1.0;
+        component.d = 1.0;
+        *component.x.borrow_mut() = vq_create_still(x as Pos);
+        *component.y.borrow_mut() = vq_create_still(y as Pos);
+        context.g.references.push(component);
+    }
 }
 /// Starts a new, empty contour; later points go into it.
 pub(crate) fn callback_draw_next_contour(context: &mut OutlineBuilderContext) {
@@ -510,8 +565,22 @@ fn name_glyphs_according_to_cff(meta: &CffTable, glyphs: &mut GlyfTable, cff_fil
 fn qround(x: f64) -> f64 {
     from_fixed(to_fixed(x))
 }
-// Applies the Top DICT's `FontMatrix`, scaled by `head.unitsPerEm`. Without
-// a `head` table there is nothing to scale by, so the outline stays as is.
+/// A FontMatrix [a b c d tx ty] as a map of (x, y) to
+/// (a·x + c·y + tx, b·x + d·y + ty), the PostScript convention (PLRM 4.3.3).
+#[derive(Clone, Copy)]
+struct Affine([f64; 6]);
+impl Affine {
+    fn of(fm: &CffFontMatrix) -> Self {
+        Affine([fm.a, fm.b, fm.c, fm.d, fm.x.kernel, fm.y.kernel])
+    }
+}
+/// Applies a glyph's FontMatrix, scaled by `head.unitsPerEm`, to its
+/// outline: its FD's in a CID font, otherwise the Top DICT's. Without a
+/// `head` table there is nothing to scale by, so the outline stays as is.
+///
+/// A CID font's Top DICT matrix is not applied on top of the FD's: neither
+/// 5176 nor 5014 says how the two combine, and FreeType does not simply
+/// multiply them (it keeps the Top DICT matrix's shape but not its scale).
 pub(super) fn apply_cff_matrix(cff: &CffTable, glyf: &mut GlyfTable, head: Option<&HeadTable>) {
     let Some(head) = head else {
         return;
@@ -520,35 +589,20 @@ pub(super) fn apply_cff_matrix(cff: &CffTable, glyf: &mut GlyfTable, head: Optio
         let g: &mut Glyph = gbox
             .as_mut()
             .expect("build_outline filled every glyph slot");
-        let mut fd: &CffTable = cff;
-        if (g.fd_select.index as usize) < fd.fd_array.len() {
-            fd = &*fd.fd_array[g.fd_select.index as usize];
-        }
-        if let Some(fm) = fd.font_matrix.as_deref() {
-            let a: Scale = qround(f64::from(head.units_per_em) * fm.a) as Scale;
-            let b: Scale = qround(f64::from(head.units_per_em) * fm.b) as Scale;
-            let c: Scale = qround(f64::from(head.units_per_em) * fm.c) as Scale;
-            let d: Scale = qround(f64::from(head.units_per_em) * fm.d) as Scale;
-            let mut x: VQ = vq_scale(fm.x.clone(), Scale::from(head.units_per_em));
-            x.kernel = qround(x.kernel) as Pos;
-            let mut y: VQ = vq_scale(fm.y.clone(), Scale::from(head.units_per_em));
-            y.kernel = qround(y.kernel) as Pos;
-            for contour in g.contours.iter_mut() {
-                for point in contour.iter_mut() {
-                    let zx: VQ = point.x.clone();
-                    let zy: VQ = point.y.clone();
-                    point.x =
-                        vq_point_linear_tfm(x.clone(), a as Pos, zx.clone(), b as Pos, zy.clone());
-                    point.y =
-                        vq_point_linear_tfm(y.clone(), c as Pos, zx.clone(), d as Pos, zy.clone());
-                    // `zx`/`zy` are plain owned locals, never moved out, so
-                    // they auto-drop at the end of this iteration -- no
-                    // explicit dispose call is needed.
-                }
-            }
-            // `x`/`y` are plain owned locals, never moved out, so they
-            // auto-drop at the end of this block -- no explicit dispose
-            // call is needed.
+        let fd = cff
+            .fd_array
+            .get(g.fd_select.index as usize)
+            .map_or(cff, |fd| &**fd);
+        let Some(matrix) = fd.font_matrix.as_deref().map(Affine::of) else {
+            continue;
+        };
+        let upm = f64::from(head.units_per_em);
+        let [a, b, c, d, tx, ty] = matrix.0.map(|v| qround(upm * v));
+        let (x, y) = (vq_create_still(tx as Pos), vq_create_still(ty as Pos));
+        for point in g.contours.iter_mut().flatten() {
+            let (zx, zy) = (point.x.clone(), point.y.clone());
+            point.x = vq_point_linear_tfm(x.clone(), a as Pos, zx.clone(), c as Pos, zy.clone());
+            point.y = vq_point_linear_tfm(y.clone(), b as Pos, zx, d as Pos, zy);
         }
     }
 }
