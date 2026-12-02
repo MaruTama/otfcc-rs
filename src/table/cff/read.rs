@@ -305,8 +305,10 @@ pub(crate) fn callback_draw_sethint(
 ///
 /// `mask_array` holds one flag per stem: the horizontal stems first, then the
 /// vertical ones. It must have at least `stem_h + stem_v` entries, and no
-/// more than `StemMask::LEN` stems of each direction are used. A second mask
-/// at the same position replaces the first rather than adding a new entry.
+/// more than `StemMask::LEN` stems of each direction are used. A second
+/// hintmask at the same position replaces the first, as it does when the
+/// glyph is drawn; a second cntrmask is kept, since each gives a group of
+/// counters, the later ones of lower priority (5177 §4.3).
 pub(crate) fn callback_draw_setmask(
     context: &mut OutlineBuilderContext,
     is_contour_mask: bool,
@@ -338,7 +340,8 @@ pub(crate) fn callback_draw_setmask(
         mask.mask_v
             .set(j, j < stem_v_len && mask_array[j + stem_h_len]);
     }
-    if !mask_list.is_empty()
+    if !is_contour_mask
+        && !mask_list.is_empty()
         && mask_list[mask_list.len() - 1].contours_before == mask.contours_before
         && mask_list[mask_list.len() - 1].points_before == mask.points_before
     {
