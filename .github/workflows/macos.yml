@@ -16,6 +16,7 @@ on:
     paths:
       - "tests/**"
       - "src/**"
+      - "crates/**"
       - "fuzz/**"
       - "benches/**"
       - "scripts/**"
