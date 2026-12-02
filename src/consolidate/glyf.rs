@@ -628,15 +628,30 @@ mod composite_reference_cycle_tests {
         g2.references.push(reference_to(1));
         g2.references.push(reference_to(1));
         table.push(Some(g2));
-        // Components that would draw far more than a glyph can hold.
-        let mut g3 = new_glyf_glyph();
-        g3.contours.push(vec![point(0.); 1000]);
-        let mut g4 = new_glyf_glyph();
-        g4.references = (0..1000).map(|_| reference_to(3)).collect();
-        table.push(Some(g3));
-        table.push(Some(g4));
         decompose_references(&mut table);
-        let drawn: usize = table[4]
+        for (j, expected) in [(0, 1), (1, 1), (2, 2)] {
+            let g = table[j].as_ref().unwrap();
+            assert!(g.references.is_empty());
+            assert_eq!(g.contours.len(), expected, "glyph {j}");
+        }
+    }
+
+    // Components that would draw far more than a glyph can hold.
+    #[test]
+    #[cfg_attr(miri, ignore = "needs 65,535 genuine points")]
+    fn decomposing_stops_at_too_many_points() {
+        let point = Point {
+            x: vq_neutral(),
+            y: vq_neutral(),
+            on_curve: 1,
+        };
+        let mut big = new_glyf_glyph();
+        big.contours.push(vec![point; 1000]);
+        let mut user = new_glyf_glyph();
+        user.references = (0..1000).map(|_| reference_to(0)).collect();
+        let mut table: GlyfTable = vec![Some(big), Some(user)];
+        decompose_references(&mut table);
+        let drawn: usize = table[1]
             .as_ref()
             .unwrap()
             .contours
@@ -644,11 +659,7 @@ mod composite_reference_cycle_tests {
             .map(Vec::len)
             .sum();
         assert!(drawn <= MAX_DECOMPOSED_POINTS);
-        for (j, expected) in [(0, 1), (1, 1), (2, 2)] {
-            let g = table[j].as_ref().unwrap();
-            assert!(g.references.is_empty());
-            assert_eq!(g.contours.len(), expected, "glyph {j}");
-        }
+        assert!(drawn > 0);
     }
 
     // Components without points, nested five deep with a hundred at each
