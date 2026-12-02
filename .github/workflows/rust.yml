@@ -270,9 +270,11 @@ jobs:
   miri:
     runs-on: ubuntu-latest
     continue-on-error: true
-    # The tests take about two minutes under Miri. A test that builds a
+    # The tests take about two minutes under Miri, and the job about four
+    # with the toolchain install. A test that builds a
     # large input can take ten times as long as all the rest (one read
-    # 30,000 rules for ten minutes): mark it
+    # 30,000 rules for ten minutes, another drew 65,535 points for twelve
+    # and ran the job into this limit): mark it
     # `#[cfg_attr(miri, ignore = "...")]` rather than let the job grow.
     # Past this limit the job stops, so a new slow test shows up here.
     timeout-minutes: 15
