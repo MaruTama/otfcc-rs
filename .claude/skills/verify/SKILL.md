@@ -41,7 +41,8 @@ python3 -m venv target/verify-venv && target/verify-venv/bin/pip install -q font
 - The first leaves `target/release/otfccdump` and `target/release/otfccbuild`.
 - The second downloads the 25 fonts of `scripts/corpus.txt` into
   `target/corpus` (needs `npm`; about half a minute, nothing on a second
-  run). The fonts are not committed.
+  run) and checks each against the SHA-256 the list gives. The fonts are
+  not committed.
 - The third is needed only for question 2. `ots` is the module of
   `opentype-sanitizer`, `freetype` of `freetype-py`.
 
@@ -73,7 +74,9 @@ minutes the first time, then incremental), dumps every font with both
 builds, builds master's dump with both, and prints a line for each output
 that differs: `DUMP DIFF name`, `BUILD DIFF name`, `EXIT DIFF ...`. Exit
 status 0 means nothing differs, 1 that something does, 2 that it could not
-compare (a path that is not a file, a build that is missing).
+compare (a path that is not a file, a build that is missing, a font both
+builds fail on, printed as `BOTH FAIL`). The last line gives the counts:
+`61 fonts compared, 0 differ, 0 failed in both builds`.
 
 - A change meant to keep behaviour must print no `DIFF` line.
 - A change meant to alter it must print exactly the fonts it should alter.
