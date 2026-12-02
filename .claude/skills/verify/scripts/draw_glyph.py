@@ -12,11 +12,11 @@ be compared with `diff`.
   ft          FreeType loads it unhinted and unscaled (font units)
   fonttools   fontTools' pen walks it, components flattened
 
-The engines differ where the formats leave room: fontTools and HarfBuzz do
-not apply a CFF FontMatrix and do not run a charstring's arithmetic
-operators, and FreeType does both. A difference between engines on the
-original font is the font's; a difference between the original and the
-rebuilt font on one engine is otfcc's.
+The engines differ where the formats leave room: only FreeType applies a
+CFF FontMatrix, fontTools raises on most of a charstring's arithmetic
+operators, and HarfBuzz draws nothing for some. A difference between
+engines on the original font is the font's; a difference between the
+original and the rebuilt font on one engine is otfcc's.
 """
 import argparse
 import sys

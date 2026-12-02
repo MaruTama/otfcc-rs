@@ -11,7 +11,10 @@ set -u
 root=$(cd "$(dirname "$0")/../../../.." && pwd)
 python=${1:-"$root/target/verify-venv/bin/python"}
 failed=0
+# Only files cargo compiles into the tools: any other file would stay newer
+# than the binary however often it is rebuilt.
 newest=$(find "$root/src" "$root/crates" "$root/Cargo.toml" "$root/Cargo.lock" -type f \
+  \( -name '*.rs' -o -name 'Cargo.toml' -o -name 'Cargo.lock' \) \
   -not -path '*/tests/*' -newer "$root/target/release/otfccdump" 2>/dev/null | head -n 1)
 for tool in otfccdump otfccbuild; do
   if [ ! -x "$root/target/release/$tool" ]; then

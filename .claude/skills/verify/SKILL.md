@@ -80,13 +80,11 @@ compare (a path that is not a file, a build that is missing).
   Then look at what changed in them, table by table, and say it in the PR:
 
 ```bash
-scripts/compare-builds.sh --work target/verify/diff tests/payload/KRName-Regular.otf
+mkdir -p target/verify/diff && target/compare/target/release/otfccdump --pretty tests/payload/KRName-Regular.otf -o target/verify/diff/old.json && target/release/otfccdump --pretty tests/payload/KRName-Regular.otf -o target/verify/diff/new.json; diff target/verify/diff/old.json target/verify/diff/new.json | head -50
 ```
 
-  `--work` keeps nothing either (the files are removed as each font is
-  done), so to read a difference, dump with each build yourself:
-  `target/compare/target/release/otfccdump --pretty FONT -o target/verify/old.json`,
-  the same with `target/release/otfccdump` into `new.json`, then `diff`.
+  The script keeps no file, so this dumps the font with each build
+  (master's is the one the script left in `target/compare/target/release`).
 - `--base REV` compares with another revision, for example the commit
   before a fix, to show that the fix is what changed a font.
 - Each font is dumped plain and with `--ignore-hints`, and built with
@@ -121,11 +119,15 @@ target/verify-venv/bin/python -B .claude/skills/verify/scripts/draw_glyph.py FON
 (FreeType, unhinted, font units), `fonttools`, or `all`. Know what each
 engine does not do before trusting one:
 
-| | applies a CFF FontMatrix | runs charstring arithmetic (`add`, ...) | reads seac |
+| | applies a CFF FontMatrix | runs charstring arithmetic | reads seac |
 | --- | --- | --- | --- |
 | FreeType | yes | yes | yes |
-| HarfBuzz | no | no | yes |
-| fontTools | no | no (raises) | yes |
+| HarfBuzz | no | most (`mul`, `div`, `sqrt`); draws nothing for `cff.add.otf` | yes |
+| fontTools | no | `div` only; raises `NotImplementedError` on the others | yes |
+
+The table is what `draw_glyph.py` printed for the fonts under
+`tests/payload/cffspecial`. An engine that fails or draws nothing on the
+source font cannot judge the rebuilt one; use another.
 
 The engines also order contours differently: for a seac glyph FreeType
 draws the accent before the base, HarfBuzz and fontTools the base first.
