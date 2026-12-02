@@ -1114,26 +1114,31 @@ fn stat_glyph_counts_and_maxp(font: &mut Font) {
 ///
 /// The two tables store an advance as an unsigned 16-bit number. One outside
 /// that range becomes the nearest number that fits, here and with a
-/// warning, rather than silently when the table is written.
+/// warning, rather than silently when the table is written; what is
+/// derived from the advances (`OS/2.xAvgCharWidth`, a CFF's widths) then
+/// follows the number the table holds. A font with no `vhea` writes no
+/// advance height, so its heights are only rounded.
 fn stat_round_advances(font: &mut Font) {
+    let has_vertical_metrics = font.vhea.is_some();
     let Some(glyf) = font.glyf.as_mut() else {
         return;
     };
     for g in glyf.iter_mut().flatten() {
-        for (advance, what) in [
-            (&mut g.advance_width, "width"),
-            (&mut g.advance_height, "height"),
+        for (advance, what, written) in [
+            (&mut g.advance_width, "width", true),
+            (&mut g.advance_height, "height", has_vertical_metrics),
         ] {
             let rounded = (advance.kernel + 0.5).floor();
-            // A NaN is left to the cast that writes it, which makes it 0.
             let fitting = rounded.clamp(0.0, f64::from(u16::MAX));
-            if fitting != rounded && !rounded.is_nan() {
+            if written && fitting != rounded {
                 tracing::warn!(
                     "[Stat] The advance {what} {rounded} of glyph {} does not fit 16 bits and is written as {fitting}.",
                     String::from_utf8_lossy(&g.name)
                 );
+                advance.kernel = fitting;
+            } else {
+                advance.kernel = rounded;
             }
-            advance.kernel = if rounded.is_nan() { rounded } else { fitting };
         }
     }
 }

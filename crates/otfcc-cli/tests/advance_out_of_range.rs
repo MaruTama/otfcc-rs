@@ -12,6 +12,14 @@ use support::{otfccbuild, otfccdump, payload, repo_root, run_ok, scratch_dir};
 /// Builds iosevka with the given advance widths and returns what was
 /// written on stderr and the dump of the built font.
 fn build_with(stem: &str, widths: &[(&str, i64)]) -> (String, serde_json::Value) {
+    build_edited(stem, |json| {
+        for (glyph, width) in widths {
+            json["glyf"][*glyph]["advanceWidth"] = (*width).into();
+        }
+    })
+}
+
+fn build_edited(stem: &str, edit: impl Fn(&mut serde_json::Value)) -> (String, serde_json::Value) {
     let build = scratch_dir(&format!("advance-out-of-range-{stem}"));
     let base = build.join("base.json");
     run_ok(
@@ -25,9 +33,7 @@ fn build_with(stem: &str, widths: &[(&str, i64)]) -> (String, serde_json::Value)
     );
     let mut json: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&base).unwrap()).unwrap();
-    for (glyph, width) in widths {
-        json["glyf"][*glyph]["advanceWidth"] = (*width).into();
-    }
+    edit(&mut json);
     let input = build.join("input.json");
     std::fs::write(&input, serde_json::to_vec(&json).unwrap()).unwrap();
     let out = build.join("out.ttf");
@@ -74,5 +80,15 @@ fn an_advance_that_does_not_fit_is_reported() {
 #[test]
 fn advances_that_fit_are_built_without_a_warning() {
     let (stderr, _) = build_with("good", &[("A", 0), ("B", 65535)]);
+    assert!(!stderr.contains("does not fit"), "{stderr}");
+}
+
+/// iosevka has no `vhea`, so no advance height is written and there is
+/// nothing to report about one.
+#[test]
+fn an_advance_height_that_is_not_written_is_not_reported() {
+    let (stderr, _) = build_edited("height", |json| {
+        json["glyf"]["A"]["advanceHeight"] = 70000.into();
+    });
     assert!(!stderr.contains("does not fit"), "{stderr}");
 }
