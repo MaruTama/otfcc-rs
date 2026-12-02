@@ -159,6 +159,37 @@ fn fd_to_json(table: &CffTable) -> BuiltValue {
             _cff.push_field(b"cidCount", BuiltValue::Int(i64::from(table.cid_count)));
         }
     }
+    let numbers = [
+        (b"cidFontVersion".as_slice(), table.cid_font_version),
+        (b"cidFontRevision", table.cid_font_revision),
+        (b"cidFontType", table.cid_font_type),
+        (b"paintType", table.paint_type),
+    ];
+    for (key, value) in numbers {
+        if value != 0. {
+            _cff.push_field(key, BuiltValue::Double(value));
+        }
+    }
+    if table.uid_base != 0 {
+        _cff.push_field(b"UIDBase", BuiltValue::Int(i64::from(table.uid_base)));
+    }
+    if let Some(unique_id) = table.unique_id {
+        _cff.push_field(b"uniqueID", BuiltValue::Double(unique_id));
+    }
+    pd_delta_to_json(&mut _cff, b"xuid", &table.xuid);
+    if !table.post_script.is_empty() {
+        _cff.push_field(
+            b"postScript",
+            BuiltValue::Str(latin1_to_utf8(&table.post_script)),
+        );
+    }
+    if !table.base_font_name.is_empty() {
+        _cff.push_field(
+            b"baseFontName",
+            BuiltValue::Str(latin1_to_utf8(&table.base_font_name)),
+        );
+    }
+    pd_delta_to_json(&mut _cff, b"baseFontBlend", &table.base_font_blend);
     if !table.fd_array.is_empty() {
         let mut _fd_array = BuiltValue::new_object(table.fd_array.len());
         for fd in &table.fd_array {
