@@ -6,8 +6,8 @@ use crate::libcff::{
 use crate::support::primitives::Arity;
 use crate::table::cff::OutlineBuilderContext;
 use crate::table::cff::read::{
-    callback_draw_curveto, callback_draw_lineto, callback_draw_next_contour, callback_draw_sethint,
-    callback_draw_setmask, callback_draw_setwidth,
+    callback_draw_curveto, callback_draw_lineto, callback_draw_next_contour, callback_draw_seac,
+    callback_draw_sethint, callback_draw_setmask, callback_draw_setwidth,
 };
 
 /// Reads the stem hints on the stack: pairs of `edge width`, each edge
@@ -121,9 +121,18 @@ pub(super) fn op_hmoveto(stack: &mut CffStack, outline: &mut OutlineBuilderConte
     Flow::Continue
 }
 
+/// `endchar`, with an optional width, or `adx ady bchar achar endchar`
+/// (seac, 5177 appendix C): the base glyph of Standard Encoding code
+/// `bchar`, and the accent of code `achar` moved by (adx, ady).
 pub(super) fn op_endchar(stack: &mut CffStack, outline: &mut OutlineBuilderContext) -> Flow {
-    if stack.index > 0 {
-        callback_draw_setwidth(outline, stack.top(1));
+    // An odd count has the width first.
+    if !stack.index.is_multiple_of(2) {
+        callback_draw_setwidth(outline, stack.num(0));
+    }
+    if stack.index >= 4 {
+        let (adx, ady) = (stack.top(4), stack.top(3));
+        let (bchar, achar) = (stack.top(2), stack.top(1));
+        callback_draw_seac(outline, adx, ady, bchar, achar);
     }
     Flow::Continue
 }

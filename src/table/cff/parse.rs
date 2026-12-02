@@ -71,6 +71,13 @@ fn fd_from_json(dump: Option<&ParsedValue>, options: &Options, top_level: bool) 
     table.cid_count = dump.get_int(b"cidCount") as u32;
     table.cid_font_version = dump.get_num(b"cidFontVersion");
     table.cid_font_revision = dump.get_num(b"cidFontRevision");
+    table.cid_font_type = dump.get_num(b"cidFontType");
+    table.paint_type = dump.get_num(b"paintType");
+    table.unique_id = dump.get(b"uniqueID").and_then(ParsedValue::as_num);
+    table.xuid = pd_delta_from_json(dump.get(b"xuid"));
+    table.post_script = latin1_field(dump, b"postScript");
+    table.base_font_name = latin1_field(dump, b"baseFontName");
+    table.base_font_blend = pd_delta_from_json(dump.get(b"baseFontBlend"));
     if let Some(fields) = dump
         .get_typed(b"fdArray", JsonType::Object)
         .and_then(ParsedValue::as_object)

@@ -110,6 +110,17 @@ pub struct CffTable {
     pub cid_font_revision: f64,
     pub cid_count: u32,
     pub uid_base: u32,
+    pub cid_font_type: f64,
+    /// PaintType: 0 for filled outlines, 2 for stroked ones.
+    pub paint_type: f64,
+    pub unique_id: Option<f64>,
+    pub xuid: Vec<f64>,
+    /// Embedded PostScript code, as Latin-1 bytes like the other strings.
+    pub post_script: Vec<u8>,
+    /// The multiple master font this instance came from, and its design
+    /// vector, delta-encoded as stored.
+    pub base_font_name: Vec<u8>,
+    pub base_font_blend: Vec<f64>,
     pub fd_array: Vec<Box<CffTable>>,
 }
 // Reading and writing use different types: reading produces an owned pair,
@@ -219,6 +230,13 @@ fn table_cff_new() -> Box<CffTable> {
         cid_font_revision: 0.0,
         cid_count: 0,
         uid_base: 0,
+        cid_font_type: 0.0,
+        paint_type: 0.0,
+        unique_id: None,
+        xuid: Vec::new(),
+        post_script: Vec::new(),
+        base_font_name: Vec::new(),
+        base_font_blend: Vec::new(),
         fd_array: Vec::new(),
     })
 }

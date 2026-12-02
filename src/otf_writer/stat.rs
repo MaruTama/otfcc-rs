@@ -1108,7 +1108,21 @@ fn stat_glyph_counts_and_maxp(font: &mut Font) {
 /// Recomputes everything derived from the glyphs before the font is built:
 /// `head.modified`, the CFF header, the `maxp` counts, `OS/2`, and
 /// the metric tables (`hmtx`, `vmtx`, `VORG`, `LTSH`).
+/// Rounds every glyph's advances to the integers `hmtx`, `vmtx` and a CFF
+/// charstring store, half up as fontTools' otRound does, so that all of
+/// them hold the same value (each used to truncate on its own).
+fn stat_round_advances(font: &mut Font) {
+    let Some(glyf) = font.glyf.as_mut() else {
+        return;
+    };
+    for g in glyf.iter_mut().flatten() {
+        for advance in [&mut g.advance_width, &mut g.advance_height] {
+            advance.kernel = (advance.kernel + 0.5).floor();
+        }
+    }
+}
 pub fn stat_font(font: &mut Font, options: &Options) {
+    stat_round_advances(font);
     if font.glyf.is_some() && font.head.is_some() {
         stat_glyf(font);
         stat_head_modified(font, options);

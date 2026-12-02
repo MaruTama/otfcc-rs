@@ -13,6 +13,7 @@ pub mod index;
 pub mod opmean;
 pub mod parser;
 pub(crate) mod predefined_charsets;
+pub(crate) mod standard_encoding;
 pub mod string;
 pub mod subr;
 pub mod value;
