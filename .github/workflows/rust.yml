@@ -48,6 +48,7 @@ on:
     paths:
       - "tests/**"
       - "src/**"
+      - "crates/**"
       - "fuzz/**"
       - "benches/**"
       - "scripts/**"
@@ -60,6 +61,7 @@ on:
     paths:
       - "tests/**"
       - "src/**"
+      - "crates/**"
       - "fuzz/**"
       - "benches/**"
       - "scripts/**"

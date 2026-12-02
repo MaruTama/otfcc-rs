@@ -65,6 +65,14 @@ fn compare_payload(
     if let Err(e) = check_against_golden(&json_path, &format!("{name}.json"), checksums) {
         errors.push(e);
     }
+    // A checksum pins whatever was dumped the day it was taken, and it once
+    // pinned dumps that were not UTF-8, so not JSON (#705, #733).
+    if let Err(e) = String::from_utf8(std::fs::read(&json_path).expect("read the dump")) {
+        errors.push(format!(
+            "{name}.json: the dump is not UTF-8 ({})",
+            e.utf8_error()
+        ));
+    }
 
     let out_path = build.join(format!("{name}.{ext}"));
     let _ = std::fs::remove_file(&out_path);
