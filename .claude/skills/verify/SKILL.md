@@ -51,6 +51,9 @@ nothing in its output says so.
 
 ## Doctor
 
+Run this before Launch on a checkout that was verified before: each `ok`
+line is a Launch step to skip, and each `FAIL` line names the one to run.
+
 ```bash
 .claude/skills/verify/scripts/doctor.sh
 ```
@@ -86,8 +89,11 @@ builds fail on, printed as `BOTH FAIL`). The last line gives the counts:
 mkdir -p target/verify/diff && target/compare/target/release/otfccdump --pretty tests/payload/KRName-Regular.otf -o target/verify/diff/old.json && target/release/otfccdump --pretty tests/payload/KRName-Regular.otf -o target/verify/diff/new.json; diff target/verify/diff/old.json target/verify/diff/new.json | head -50
 ```
 
-  The script keeps no file, so this dumps the font with each build
-  (master's is the one the script left in `target/compare/target/release`).
+  The script keeps no file, so this dumps the font with each build.
+  `target/compare/target/release` holds the base the script built last:
+  `origin/master`, or the `--base` of the last run. Its first line of
+  output names that commit; run the script again if it is not the one
+  you mean.
 - `--base REV` compares with another revision, for example the commit
   before a fix, to show that the fix is what changed a font.
 - Each font is dumped plain and with `--ignore-hints`, and built with
@@ -162,7 +168,9 @@ from it in the PR: the command, the lines that decide, and the counts.
 - Check the exit status itself. Output piped through `tail` or silenced
   with `-q` reports the last command of the pipe, not the tool.
 - For a fix, show the failure first: the same command on master (or with
-  `--base` on the commit before), then on the change.
+  `--base` on the commit before), then on the change. For an input made
+  by hand, run the base's tools yourself; after a comparison they are in
+  `target/compare/target/release`.
 - Name what was not checked. If no corpus font has the construct the change
   is about, say so and say what was used instead (a font made for the
   test, a hand-written JSON).
