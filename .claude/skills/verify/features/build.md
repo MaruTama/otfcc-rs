@@ -28,11 +28,16 @@ Preconditions: the baseline of [README.md](README.md); `mkdir -p target/verify/b
 - **Build.** Run `target/release/otfccbuild target/verify/build/in.json -o target/verify/build/out.otf 2> target/verify/build/out.stderr; echo "exit=$?"; grep -c WARNING target/verify/build/out.stderr`. It prints `exit=0` and `0`.
 - **Another tool reads it.** Run `PY scripts/spec-check.py --only structure target/verify/build/out.otf; echo "exit=$?"`. Its last line is `1 fonts, 0 new findings, 0 known, 0 checks skipped`, and it prints `exit=0`: the OpenType Sanitizer accepts the font and fontTools reads every table.
 - **An edit takes effect.** Change one value and build again: `PY -c "import json; p = 'target/verify/build/in.json'; d = json.load(open(p, encoding='utf-8')); d['glyf']['A']['advanceWidth'] = 777; json.dump(d, open('target/verify/build/edited.json', 'w'))"`, then `target/release/otfccbuild target/verify/build/edited.json -o target/verify/build/edited.otf`, then `PY -c "from fontTools.ttLib import TTFont; print(TTFont('target/verify/build/edited.otf')['hmtx']['A'][0])"`. It prints `777`.
+- **A kept value is kept.** Set a value the build would recompute: `PY -c "import json; d = json.load(open('target/verify/build/in.json', encoding='utf-8')); d['OS_2']['xAvgCharWidth'] = 123; json.dump(d, open('target/verify/build/avg.json', 'w'))"`, then `target/release/otfccbuild target/verify/build/avg.json -o target/verify/build/avg-a.otf && target/release/otfccbuild --keep-average-char-width target/verify/build/avg.json -o target/verify/build/avg-b.otf`, then `PY -c "from fontTools.ttLib import TTFont; print(TTFont('target/verify/build/avg-a.otf')['OS/2'].xAvgCharWidth, TTFont('target/verify/build/avg-b.otf')['OS/2'].xAvgCharWidth)"`. The first number is the average the build computed, and the second is `123`.
 - **Optimized build draws the same.** Run `target/release/otfccbuild -O2 target/verify/build/in.json -o target/verify/build/o2.otf`, then `diff <(PY .claude/skills/verify/scripts/draw_glyph.py target/verify/build/out.otf A --engine hb) <(PY .claude/skills/verify/scripts/draw_glyph.py target/verify/build/o2.otf A --engine hb); echo "exit=$?"`. It prints `exit=0`.
 - **Standard input.** Run `target/release/otfccbuild --keep-modified-time -o target/verify/build/stdin.otf < target/verify/build/in.json && target/release/otfccbuild --keep-modified-time target/verify/build/in.json -o target/verify/build/file.otf && cmp target/verify/build/stdin.otf target/verify/build/file.otf; echo "exit=$?"`. It prints `exit=0`.
 - **Proof.** Keep the outputs of the spec-check, the `777` line and the two comparisons.
 
 ## Gotchas
+
+- Of `build-keep`, only `--keep-average-char-width` has a step. The other
+  three are driven the same way: set the value in the JSON, build with
+  and without the option, read it back with fontTools.
 
 - Without `--keep-modified-time` every build stamps the current time in
   `head.modified`, so two builds of one JSON differ in a few bytes. Use the

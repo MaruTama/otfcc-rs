@@ -15,8 +15,8 @@
 # A change that is meant to keep behaviour must print none. A change that is
 # meant to alter it prints the fonts it alters, which the PR then names.
 #
-#   --base REV   build REV (default: origin/master) in a worktree under
-#                target/compare and take it for the old build
+#   --base REV   build REV (default: origin/master, fetched first) in a
+#                worktree under target/compare and take it for the old build
 #   --old DIR    take the old build's otfccdump and otfccbuild from DIR
 #   --new DIR    the new build's (default: target/release; run
 #                `cargo build --release` first)
@@ -59,6 +59,12 @@ for font in "$@"; do
 done
 if [ -z "$old" ]; then
   src="$root/target/compare/src"
+  # A stale origin/master would report master's own later changes as this
+  # change's. Offline, the copy at hand is used and said to be.
+  if [ "$base" = origin/master ]; then
+    git -C "$root" fetch --quiet origin master 2>/dev/null ||
+      echo "could not fetch origin/master; comparing with the copy at hand" >&2
+  fi
   rev=$(git -C "$root" rev-parse --verify --quiet "$base^{commit}") || {
     echo "$base is not a commit" >&2
     exit 2

@@ -35,7 +35,7 @@ scripts/fetch-corpus.sh
 ```
 
 ```bash
-python3 -m venv target/verify-venv && target/verify-venv/bin/pip install -q fonttools uharfbuzz freetype-py opentype-sanitizer
+python3 -m venv target/verify-venv && target/verify-venv/bin/pip install -q fonttools==4.68.0 uharfbuzz==0.57.0 opentype-sanitizer==9.2.0 freetype-py
 ```
 
 - The first leaves `target/release/otfccdump` and `target/release/otfccbuild`.
@@ -44,7 +44,9 @@ python3 -m venv target/verify-venv && target/verify-venv/bin/pip install -q font
   run) and checks each against the SHA-256 the list gives. The fonts are
   not committed.
 - The third is needed only for question 2. `ots` is the module of
-  `opentype-sanitizer`, `freetype` of `freetype-py`.
+  `opentype-sanitizer`, `freetype` of `freetype-py`. The three pinned
+  versions are the ones CI installs (`.github/workflows/rust.yml`); keep
+  them the same, so that a finding here is a finding there.
 
 Rebuild after every edit. A stale binary answers for the old code, and
 nothing in its output says so.
@@ -72,7 +74,7 @@ binary built before the fix.
 scripts/compare-builds.sh tests/payload/*.ttf tests/payload/*.otf tests/payload/cffspecial/*.otf target/corpus/*
 ```
 
-It builds `origin/master` in a worktree under `target/compare` (several
+It fetches and builds `origin/master` in a worktree under `target/compare` (several
 minutes the first time, then incremental), dumps every font with both
 builds, builds master's dump with both, and prints a line for each output
 that differs: `DUMP DIFF name`, `BUILD DIFF name`, `EXIT DIFF ...`. Exit
@@ -198,3 +200,10 @@ make a check pass.
 | `scripts/spec-check.py [--bin DIR] [--only CHECK] [--known FILE] FONT...` | Checks rebuilt fonts with other tools |
 | `.claude/skills/verify/scripts/doctor.sh [PYTHON]` | Says whether the checkout is ready to verify |
 | `.claude/skills/verify/scripts/draw_glyph.py FONT GLYPH [--engine ...]` | Prints one glyph as HarfBuzz, FreeType and fontTools read it |
+
+## Keeping this skill true
+
+The feature map goes stale as the tools change: a new option, a warning
+that was added, a table that is now written. A PR that changes what a
+journey prints updates that journey. For a periodic pass over the whole
+map, run `/maintain-verification-skill`.

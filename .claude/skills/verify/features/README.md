@@ -29,6 +29,28 @@ this index, then the file of the feature the change touched.
 - If a font lacks what a journey needs, the journey reports that and stops.
   Do not swap in an easier font to make it pass.
 
+## Proof and skip reporting
+
+- A journey passes when every step printed what its file says. Quote the
+  lines that decide, with the exit statuses.
+- A step that could not run is reported as not run, with the reason (no
+  font has the construct, a module is missing). It is never left out and
+  never counted as passed.
+- A step that printed something else is a finding, even when the change
+  under test seems unrelated. Find out whether the tool or the file is
+  wrong; if the file, correct it in the same PR.
+
+## What a feature file holds
+
+Each file has four parts: `Sub-features` (the names used in reports),
+`How to get to it (user POV)` (what a person types),
+`Driving it with the command line` (literal commands and what each
+prints), and `Gotchas` (what misleads). A sub-feature with no step of its
+own says so under `Gotchas`.
+
+The tools are also built as a library (`otfccdll`, tested by
+`tests/dll_abi.rs`). This map covers the command line only.
+
 ## Fonts that have what
 
 | Need | Font |

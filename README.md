@@ -173,71 +173,15 @@ Usage : otfccbuild [OPTIONS] [input.json] -o output.[ttf|otf]
 
 ## Building
 
-`otfcc` can be built on a number of platforms. It uses the [premake](http://premake.github.io/) build system.
-
-It was developed and optimized for Clang/LLVM, therefore it is *strongly* recommended to compile with Clang/LLVM, but if that's not possible GCC is also supported, GCC version 5.1 or later being the preferred choice for performance.
-
-### Linux (or other Unix-like)
-
-On Linux, Either Clang/LLVM or GCC can be used to build `otfcc`.
-
-1. Install the latest Clang/LLVM or GCC if you do not have it already.
-2. Install [premake5](http://premake.github.io/) and make it available in your path.
-3. Run the following from the command line (Change config when necessary):
+otfcc-rs is written in Rust and builds with Cargo on Linux, macOS and
+Windows. Install Rust with [rustup](https://rustup.rs/); the toolchain
+version is pinned in `rust-toolchain.toml` and rustup fetches it on the
+first build.
 
 ```bash
-premake5 --file=c/premake5.lua gmake
-cd build/gmake
-make config=release_x64
+cargo build --release --locked
 ```
 
-If you have [Ninja](https://ninja-build.org/) installed on your system, you can use ninja either:
-
-```bash
-premake5 --file=c/premake5.lua ninja
-cd build/ninja
-ninja otfccdump_release_x64 otfccbuild_release_x64
-```
-
-Change the targets above when necessary.
-
-### Windows
-
-On Windows, building `otfcc` is tested under the toolchains listed below. The default `premake5 vs2015` will produce a Visual Studio solution using Clang-CL as its compiler.
-
-* GCC 5.1 included in `TDM-GCC`, or GCC 6.1.0 in MinGW-W64. Run the following from the command line (Change the `config` when necessary):
-
-  ```bash
-  premake5 --file=c/premake5.lua gmake
-  cd build/gmake
-  make config=release_x64
-  ```
-  To use Ninja like that in Linux, you need to specify the `--os=linux` when using `premake5 ninja`.
-
-* [Visual C++ Building Tools (Mar 2016)](https://blogs.msdn.microsoft.com/vcblog/2016/03/31/announcing-the-official-release-of-the-visual-c-build-tools-2015/) with [Clang/LLVM 3.9](http://clang.llvm.org/). Only Release build is tested. Run the following from the Visual C++ Command Prompt:
-
-  ```bat
-  premake5 --file=c\premake5.lua vs2015
-  msbuild build\vs\otfcc.sln /property:Configuration=Release
-  ```
-
-
-### Mac OS
-
-[premake5](http://premake.github.io/) (can be installed via `brew install premake --devel`, or be found in the `c/dep/bin-osx` directory) provides ability to produce XCode projects. Run
-
-```bash
-premake5 --file=c/premake5.lua xcode4
-```
-
-And then you can open `build/xcode/otfcc.xcworkspace` and build with XCode. You can find built binaries in `bin/`.
-
-Please ensure that Xcode’s Developer Mode is enabled.
-
-To build binaries in your terminal, run
-
-```bash
-xcodebuild -workspace build/xcode/otfcc.xcworkspace -scheme otfccbuild -configuration Release
-xcodebuild -workspace build/xcode/otfcc.xcworkspace -scheme otfccdump -configuration Release
-```
+The two tools are then at `target/release/otfccdump` and
+`target/release/otfccbuild`.
 

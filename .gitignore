@@ -50,6 +50,11 @@ makefile
 .claude/*
 !.claude/skills/
 
+# Working files of agent runs (task lists and decision trails): never commit.
+/todo.md
+/.audit/
+/decisions.tsv
+
 # Python bytecode from running scripts/ and the skills' scripts.
 __pycache__/
 *.pyc
