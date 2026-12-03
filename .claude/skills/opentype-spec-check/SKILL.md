@@ -180,12 +180,14 @@ A gap found by reading is a prediction. Confirm the ones that matter:
 - **Shaping:**
 
   ```bash
-  python .claude/skills/opentype-spec-check/scripts/shape_compare.py original.ttf rebuilt.ttf
+  target/verify-venv/bin/python .claude/skills/opentype-spec-check/scripts/shape_compare.py original.ttf rebuilt.ttf
   ```
 
   It shapes random strings with HarfBuzz and counts the strings that
-  differ. It needs `fonttools` and `uharfbuzz`; the `verify` skill's
-  environment (`target/verify-venv`, which git ignores) has both.
+  differ: `5000 strings: glyphs differ in 0, positions only in 0`. It
+  needs `fonttools` and `uharfbuzz`, which the system Python does not
+  have; `target/verify-venv` is the `verify` skill's environment (see its
+  Launch section).
 - **Finding the cause:** when several gaps could explain a difference,
   make the original lose one thing only (with `fontTools`, clear the flag
   or delete the subtable) and compare that with the rebuilt font. If the
@@ -237,9 +239,28 @@ Results so far (OpenType 1.9.1, Adobe 5176 and 5177):
 - #652 to #660: unsupported features.
 - #662 to #667: differences in supported OpenType tables, and reader caps.
 - #668: differences in `CFF `.
+- #700 to #707: found while reviewing the fixes for the above (`cmap`,
+  the `size` feature, bounding boxes in `glyf` and `CFF `, `OS/2`, `gvar`
+  deltas at equal coordinates, the range of `PUSHB` values).
+- #718, #725, #728, #733, #748, #755: found later, one subject each.
 
-Not yet compared: TrueType instructions, glyph naming against the Adobe
-Glyph List, the JSON output against RFC 8259, `name` encodings, the tag
-registries, AAT, WOFF, `fvar`/`gvar` reading, the `OS/2` Unicode range and
-code page bit tables, and the order in which FontMatrix elements are
-applied (PostScript reference).
+This list is kept by hand and does not say which of them are still open.
+For that, ask GitHub:
+
+```bash
+gh api -X GET repos/MaruTama/otfcc-rs/issues -f state=open -f per_page=100 --jq '.[] | select(.pull_request | not) | "\(.number) \(.title)"'
+```
+
+Checked at single points only, not through the whole document:
+
+- TrueType instructions: the range of pushed values (#707) and
+  instructions that cannot be parsed (#721).
+- `gvar` reading: #707 and #728.
+- `name` encodings: Mac Roman strings (#730).
+- The JSON output against RFC 8259: strings that are not UTF-8 (#733).
+  Numbers and duplicate keys are not compared.
+
+Not yet compared: glyph naming against the Adobe Glyph List, the tag
+registries, AAT, WOFF, `fvar` reading, and the `OS/2` Unicode range and
+code page bit tables. The order in which FontMatrix elements are applied
+was compared with the PostScript reference and fixed (#746).
