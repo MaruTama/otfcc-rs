@@ -25,8 +25,8 @@ written, and writes a TrueType or CFF font.
 Preconditions: the baseline of [README.md](README.md); `mkdir -p target/verify/build`.
 
 - **Make the input.** Run `target/release/otfccdump tests/payload/Cormorant-Medium.otf -o target/verify/build/in.json`.
-- **Build.** Run `target/release/otfccbuild target/verify/build/in.json -o target/verify/build/out.otf; echo "exit=$?"`. It prints `exit=0`, and stderr has no line with `[WARNING]`.
-- **Another tool reads it.** Run `PY scripts/spec-check.py --only structure target/verify/build/out.otf; echo "exit=$?"`. It prints `1 fonts, 0 new findings` and `exit=0`: the OpenType Sanitizer accepts the font and fontTools reads every table.
+- **Build.** Run `target/release/otfccbuild target/verify/build/in.json -o target/verify/build/out.otf 2> target/verify/build/out.stderr; echo "exit=$?"; grep -c WARNING target/verify/build/out.stderr`. It prints `exit=0` and `0`.
+- **Another tool reads it.** Run `PY scripts/spec-check.py --only structure target/verify/build/out.otf; echo "exit=$?"`. Its last line is `1 fonts, 0 new findings, 0 known, 0 checks skipped`, and it prints `exit=0`: the OpenType Sanitizer accepts the font and fontTools reads every table.
 - **An edit takes effect.** Change one value and build again: `PY -c "import json; p = 'target/verify/build/in.json'; d = json.load(open(p, encoding='utf-8')); d['glyf']['A']['advanceWidth'] = 777; json.dump(d, open('target/verify/build/edited.json', 'w'))"`, then `target/release/otfccbuild target/verify/build/edited.json -o target/verify/build/edited.otf`, then `PY -c "from fontTools.ttLib import TTFont; print(TTFont('target/verify/build/edited.otf')['hmtx']['A'][0])"`. It prints `777`.
 - **Optimized build draws the same.** Run `target/release/otfccbuild -O2 target/verify/build/in.json -o target/verify/build/o2.otf`, then `diff <(PY .claude/skills/verify/scripts/draw_glyph.py target/verify/build/out.otf A --engine hb) <(PY .claude/skills/verify/scripts/draw_glyph.py target/verify/build/o2.otf A --engine hb); echo "exit=$?"`. It prints `exit=0`.
 - **Standard input.** Run `target/release/otfccbuild --keep-modified-time -o target/verify/build/stdin.otf < target/verify/build/in.json && target/release/otfccbuild --keep-modified-time target/verify/build/in.json -o target/verify/build/file.otf && cmp target/verify/build/stdin.otf target/verify/build/file.otf; echo "exit=$?"`. It prints `exit=0`.
@@ -37,11 +37,15 @@ Preconditions: the baseline of [README.md](README.md); `mkdir -p target/verify/b
 - Without `--keep-modified-time` every build stamps the current time in
   `head.modified`, so two builds of one JSON differ in a few bytes. Use the
   option whenever two built fonts are compared with `cmp`.
-- `-O2` drops glyph names from `post` (`--short-post`). Look glyphs up by
-  id in such a font; `draw_glyph.py` takes an id.
+- `-O2` drops glyph names from `post` (`--short-post`). A TrueType font
+  built so has no names: look its glyphs up by id, which `draw_glyph.py`
+  takes. A CFF font keeps its names in the CFF table.
 - A CFF glyph's `references` are drawn into it as contours, since CFF has
   no components. The built font has no reference to find.
 - A CFF coordinate or width past ±32767 is written as the nearest number
-  that fits, with a `[WARNING]` on stderr, and the exit status is still 0.
-  An advance past 65535 is written to `hmtx` as 65535 with no warning of
-  its own.
+  that fits, and an advance outside 0..=65535 as 0 or 65535. Each prints a
+  `[WARNING]` on stderr that names the numbers, and the exit status is
+  still 0.
+- fontTools prints `Glyph 'A' has a huge advance width (65535)` on stderr
+  for such a font, from `spec-check.py` and `draw_glyph.py` too. That is
+  fontTools' remark on the font, not a finding of either script.
