@@ -26,7 +26,15 @@ C の実装はもうリポジトリにありません。基準は `tests/golden`
   意味の分かる値にする。
 - **見つけた不具合は issue にする。** 作業の範囲の外で見つけたものも、再現の
   手順を付けて起票する。確かめていないことは「未確認」と書く。
-- 小さな修正は直接行う。サブエージェントに任せるのは、調べる範囲が広いときだけ。
+- **実装は自分で、このチェックアウトで書く。** pstack の手順書が「実装は
+  サブエージェントに任せる」と言っていても（Feature は「必ず」と言う）、
+  こちらが優先する。サブエージェントに任せるのは、調べる範囲が広いときだけ。
+  別の worktree で動くサブエージェントには、ビルド済みのツールもコーパスも
+  Python の環境もないので、`verify` スキルを走らせられない。
+- **`/deslop` と `/no-comments` は使わない。** コメントの規則は
+  `CODE_STYLE.md` にある。`// SAFETY:` のコメントは lint が求めているので、
+  消すと clippy が落ちる。
+- 幹のブランチは `master`（`main` ではない）。
 
 ## 確かめ方
 
@@ -40,9 +48,15 @@ C の実装はもうリポジトリにありません。基準は `tests/golden`
 - 動作を変えたら、外のツールでも確かめる。fontTools で読む、HarfBuzz で組む、
   FreeType で描く、のうち合うものを使う。往復（ダンプしてビルド）が一致する
   だけでは、読み書きの両方が同じように誤っている場合に気づけない。
-- `tests/golden` を更新するのは、動作を変えた PR だけ。更新したら、変わった
-  項目を PR に書く。整理の PR で更新が要るなら、動作が変わっているので、
-  止めて原因を調べる（`CODE_STYLE.md`）。
+- `tests/golden` を更新するのは、動作を変えた PR だけ。更新は次のコマンドで
+  行い、変わった項目を PR に書く。チェックサムを手で書き換えない。
+  `UPDATE_GOLDEN=1 cargo test --release --locked -p otfcc-cli --test golden --test log_output`
+  （ダンプ、ビルドしたフォント、警告のログ。ワークスペース全体で走らせると、
+  `tests/golden/dll-test.otf` が時刻だけ変わって書き換わる。）
+  整理の PR で更新が要るなら、動作が変わっているので、止めて原因を調べる
+  （`CODE_STYLE.md`）。
+- 速さを変える作業でも、出力は変えない。`scripts/compare-builds.sh` の差が
+  0 件であることを確かめる。
 - コマンドが成功したかは、終了コードで確かめる。出力を消したり `tail` に
   つないだりした結果を「通った」と報告しない。
 - 大きな入力を作るテストには `#[cfg_attr(miri, ignore = "...")]` を付ける。
@@ -63,19 +77,37 @@ cargo clippy --workspace --release --all-targets --locked -- -D warnings
 cargo test --workspace --release
 ```
 
+```bash
+cargo doc --workspace --no-deps --locked
+```
+
 ## PR とマージ
 
+クラウドのセッションでは GitHub の GraphQL が使えないので、`gh pr`、
+`gh issue` などは動かない。PR も issue もマージも `gh api`（REST）で行う。
+
 - PR のタイトルと本文は日本語。本文の見出しは、要るものだけを次の順に使う:
-  「起きていたこと」「直したこと」「確認」「残る点」。
+  「起きていたこと」「直したこと」「確認」「残る点」。pstack のどの手順書から
+  PR を開くときも、サブエージェントが開くときも、この形にする（pstack の
+  既定は英語の `type(scope): subject` と英語の見出し）。
+  `gh api -X POST repos/OWNER/REPO/pulls -f title="題" -f head=BRANCH -f base=master -F body=@FILE`
+- issue も同じく REST で作る:
+  `gh api -X POST repos/OWNER/REPO/issues -f title="題" -F body=@FILE`
 - レビュー役のサブエージェント（`/thermos` など）は、動作が変わる PR にだけ
-  使う。文書と CI だけの PR では使わない。
+  使う。文書、CI、整理だけの PR では使わない。
 - **マージは、CI がすべて通ってから。マージの前に、必ず確認を取る。** 以前の
-  承認は、次の PR には及ばない。
-- マージは squash。クラウドのセッションでは GitHub の GraphQL が使えないので、
-  REST で、確かめた版の sha を指定してマージする:
-  `gh api -X PUT repos/OWNER/REPO/pulls/N/merge -f merge_method=squash -f sha=SHA`
-- macOS の CI がランナー不足で取り消されたら、そのワークフローだけの再実行を
-  依頼する（API からは再実行できない）。
+  承認は、次の PR には及ばない。無人で走らせているときも同じで、止まって待つ。
+- spec-check、fuzz、miri は「参考扱い」で、失敗してもワークフローは通る。
+  それでも、成功でないジョブがあればマージを止めて原因を調べる。その PR の
+  せいではないと示せたときだけ、確認を取って進める。
+- マージは squash。コミットの題は master の履歴に残るので、**英語**で付ける
+  （PR の題は日本語のまま）。確かめた版の sha を指定する:
+  `gh api -X PUT repos/OWNER/REPO/pulls/N/merge -f merge_method=squash -f sha=SHA -f commit_title="English subject (#N)"`
+- pstack の Shipping の手順書は「クラウドでは何もマージしない」と言うが、
+  ここでは `.agents/playbooks/otfcc-landing.md` の手順でマージする。
+- macOS の CI は master への push でしか走らない。マージのあとに master の
+  結果を見る。ランナー不足で取り消されていたら、そのワークフローだけの
+  再実行を依頼する（API からは再実行できない）。
 
 ## 承認が要るもの
 
@@ -101,14 +133,23 @@ cargo test --workspace --release
 | master とバイト単位で比べる | `scripts/compare-builds.sh`。走らせるのは人かエージェントで、CI にはない |
 | コーパスが決めたとおりのファイルである | `scripts/fetch-corpus.sh` が SHA-256 を照合 |
 | 確かめる準備ができている | `.claude/skills/verify/scripts/doctor.sh` |
+| マージのしかた、PR の形、確かめる順番 | `.agents/playbooks/`（pstack の手順書への追記）。pstack の検査 `check-playbooks.mjs` は CI では走らない |
 | 失敗するテストを先に書く | なし。PR の「確認」に、直す前の失敗の出力を書く |
 | 動作が変わる修正はそれだけの PR にする | なし |
 | マージの前に確認を取る | なし |
 | 返事と PR は日本語 | なし |
+| master のコミットの題は英語 | なし。マージのときに `commit_title` を付ける |
+| コマンドの成否は終了コードで確かめる | なし |
+| 見つけた不具合は issue にする | なし |
+| C の実装のバグは保たない | なし |
+| ダンプは人が読んで編集できる形にする | なし |
+| 外部のモデルにソースを送る前に承認を取る | なし |
+| macOS の CI が取り消されたら再実行を依頼する | なし |
 
 ## 関連する文書
 
 - `CODE_STYLE.md`: 読みやすさの整理の規則。
 - `.claude/skills/verify/`: 変更を本物のツールで確かめる手順。
+- `.agents/playbooks/`: pstack の手順書に足す、このリポジトリの手順。
 - `.claude/skills/opentype-spec-check/`: 仕様との照合の手順。
 - `RUST_MIGRATION.md`: 移行の経緯。

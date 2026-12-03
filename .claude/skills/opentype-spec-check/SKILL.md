@@ -184,8 +184,8 @@ A gap found by reading is a prediction. Confirm the ones that matter:
   ```
 
   It shapes random strings with HarfBuzz and counts the strings that
-  differ. It needs `fonttools` and `uharfbuzz`; install them in a virtual
-  environment outside the repository.
+  differ. It needs `fonttools` and `uharfbuzz`; the `verify` skill's
+  environment (`target/verify-venv`, which git ignores) has both.
 - **Finding the cause:** when several gaps could explain a difference,
   make the original lose one thing only (with `fontTools`, clear the flag
   or delete the subtable) and compare that with the rebuilt font. If the
@@ -218,13 +218,16 @@ repeat them.
 
 ## 7. Issues
 
-Only create or edit GitHub issues when the user asks. Then:
+A gap or a wrong result that was reproduced is filed as an issue without
+being asked (CLAUDE.md). A list of things only read about, not run, is
+reported first and filed when the user says so. In a cloud session create
+and edit issues over REST (`gh api`), since `gh issue` does not work there.
 
 - Look at the open issues first, and update one that covers the same
   subject instead of opening another. Add a reproduction as a comment on
   the issue it confirms.
 - One issue per subject that would be fixed together, not one per field.
-- Write the body in the language the user uses, with these parts: the
+- Write the body in Japanese (CLAUDE.md), with these parts: the
   current behaviour with code locations, what is lost, how it was
   confirmed, a proposed approach, and links to the specification.
 - Label a missing feature `enhancement` and a wrong result `bug`.
