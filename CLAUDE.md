@@ -30,10 +30,12 @@ C の実装はもうリポジトリにありません。基準は `tests/golden`
 
 ## 確かめ方
 
-テストが通るだけでは、確かめたことにならない。
+テストが通るだけでは、確かめたことにならない。手順は `verify` スキル
+（`.claude/skills/verify/`）にある。ここには決まりだけを書く。
 
 - 変更のたびに、master と新しい版で、コーパスのダンプとビルドをバイト単位で
-  比べる。動作を変えていないなら、差は 0 件のはず。変えたなら、変わった
+  比べる（`scripts/compare-builds.sh`。コーパスは `scripts/fetch-corpus.sh` で
+  取る）。動作を変えていないなら、差は 0 件のはず。変えたなら、変わった
   フォントと変わり方を PR に書く。
 - 動作を変えたら、外のツールでも確かめる。fontTools で読む、HarfBuzz で組む、
   FreeType で描く、のうち合うものを使う。往復（ダンプしてビルド）が一致する
@@ -80,8 +82,33 @@ cargo test --workspace --release
 - ソースを外部のモデルに送る検査（jevlint の外部モデル判定）は、実行のたびに
   承認を取る。
 
+## 決まりと、それを守らせる仕組み
+
+決まりは、文章より仕組みで守らせる。同じ指摘を 2 度受けたら、下の表の
+「仕組み」を足せないかを先に考える。仕組みが「なし」の行は、読んで守るしかない。
+「参考扱い」のジョブは、失敗してもワークフロー全体は通る（`continue-on-error`）。
+マージの前に、ジョブごとの結果を自分で見る。
+
+| 決まり | 仕組み |
+| --- | --- |
+| 書式、警告、`unwrap()` の禁止、`unsafe` の説明 | CI の rustfmt と clippy（`Cargo.toml` の `[workspace.lints]`） |
+| 出力を変えない | `tests/golden` のチェックサム（CI の `cargo test`） |
+| ダンプは UTF-8 の JSON | `golden.rs` がダンプごとに検査（CI） |
+| ビルドしたフォントをほかのツールが読める | CI の spec-check（`scripts/spec-check.py`）。参考扱い |
+| 壊れた入力で落ちない | CI の fuzz。参考扱い |
+| miri のジョブを延ばさない | miri のジョブの制限時間 15 分。超えると止まる。参考扱い |
+| `crates/` の変更でも CI が走る | ワークフローの `paths` |
+| master とバイト単位で比べる | `scripts/compare-builds.sh`。走らせるのは人かエージェントで、CI にはない |
+| コーパスが決めたとおりのファイルである | `scripts/fetch-corpus.sh` が SHA-256 を照合 |
+| 確かめる準備ができている | `.claude/skills/verify/scripts/doctor.sh` |
+| 失敗するテストを先に書く | なし。PR の「確認」に、直す前の失敗の出力を書く |
+| 動作が変わる修正はそれだけの PR にする | なし |
+| マージの前に確認を取る | なし |
+| 返事と PR は日本語 | なし |
+
 ## 関連する文書
 
 - `CODE_STYLE.md`: 読みやすさの整理の規則。
+- `.claude/skills/verify/`: 変更を本物のツールで確かめる手順。
 - `.claude/skills/opentype-spec-check/`: 仕様との照合の手順。
 - `RUST_MIGRATION.md`: 移行の経緯。
