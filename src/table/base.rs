@@ -15,13 +15,30 @@ pub struct BaseValue {
     pub tag: u32,
     pub coordinate: Pos,
 }
-/// The baselines of one script: the script `tag`, its default baseline, and
-/// the coordinate of each baseline it defines.
-#[derive(Debug)]
+/// How far glyphs reach below and above the baseline. Either end may be
+/// absent, which leaves that end to the font's own metrics.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Extent {
+    pub min: Option<Pos>,
+    pub max: Option<Pos>,
+}
+/// A MinMax table: the extent of a script or of one of its languages, and
+/// the extents that replace it while a feature is on.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MinMax {
+    pub extent: Extent,
+    pub features: Vec<(u32, Extent)>,
+}
+/// The baselines and extents of one script: the script `tag`, its default
+/// baseline, the coordinate of each baseline it defines, its extent, and
+/// the extent of each language that has its own.
+#[derive(Debug, Default)]
 pub struct BaseScriptEntry {
     pub tag: u32,
     pub default_baseline_tag: u32,
     pub base_values: Vec<BaseValue>,
+    pub default_min_max: Option<MinMax>,
+    pub languages: Vec<(u32, MinMax)>,
 }
 /// One direction's baseline data: one entry per script.
 #[derive(Debug)]
@@ -77,6 +94,9 @@ fn read_base_script(
     let Ok(default_index_raw) = r2.u16() else {
         return (0, Vec::new());
     };
+    if n_base_tags == 0 {
+        return (0, Vec::new());
+    }
     let default_index = (default_index_raw % n_base_tags) as usize;
     let default_baseline_tag: u32 = base_tag_list[default_index];
     let Ok(base_values_count) = r2.u16() else {
@@ -106,29 +126,140 @@ fn read_base_script(
     }
     (default_baseline_tag, base_values)
 }
+/// The most MinMax, language and feature records read from one `BASE`
+/// table. Offsets may point at one table many times over, so the counts in
+/// a small table can multiply without bound; no real table comes near this.
+const MAX_EXTENT_RECORDS: usize = 65536;
+
+/// Counts the extent records read so far against `MAX_EXTENT_RECORDS`.
+struct ExtentBudget {
+    left: usize,
+    exhausted: bool,
+}
+impl ExtentBudget {
+    fn new() -> Self {
+        ExtentBudget {
+            left: MAX_EXTENT_RECORDS,
+            exhausted: false,
+        }
+    }
+    /// Takes `n` records; `false`, with a warning the first time, once the
+    /// table has asked for more than there are.
+    fn take(&mut self, n: usize) -> bool {
+        if !self.exhausted && n <= self.left {
+            self.left -= n;
+            return true;
+        }
+        if !self.exhausted {
+            tracing::warn!(
+                "[BASE] The table has more than {MAX_EXTENT_RECORDS} extent records. The rest are dropped."
+            );
+            self.exhausted = true;
+        }
+        false
+    }
+}
+/// Reads the coordinate of the BaseCoord `rel` bytes into the table at
+/// `table`; `None` when the offset is NULL or the table does not reach that far.
+fn read_extent_end(data: &[u8], table: usize, rel: u16) -> Option<Pos> {
+    if rel == 0 {
+        return None;
+    }
+    let mut r = FontReader::new(data).at(table + rel as usize).ok()?;
+    r.skip(2).ok()?;
+    r.i16().ok().map(Pos::from)
+}
+/// Reads the MinMax table at `offset`; `None` when it is cut short.
+fn read_min_max(data: &[u8], offset: usize, budget: &mut ExtentBudget) -> Option<MinMax> {
+    let mut r = FontReader::new(data).at(offset).ok()?;
+    let min_rel = r.u16().ok()?;
+    let max_rel = r.u16().ok()?;
+    let n_features = r.u16().ok()? as usize;
+    r.require_room(n_features, 8).ok()?;
+    let mut min_max = MinMax {
+        extent: Extent {
+            min: read_extent_end(data, offset, min_rel),
+            max: read_extent_end(data, offset, max_rel),
+        },
+        features: Vec::new(),
+    };
+    if !budget.take(1 + n_features) {
+        return Some(min_max);
+    }
+    for _ in 0..n_features {
+        let tag = r.u32().ok()?;
+        let min_rel = r.u16().ok()?;
+        let max_rel = r.u16().ok()?;
+        min_max.features.push((
+            tag,
+            Extent {
+                min: read_extent_end(data, offset, min_rel),
+                max: read_extent_end(data, offset, max_rel),
+            },
+        ));
+    }
+    Some(min_max)
+}
+/// Reads what a BaseScript at `offset` holds besides its baselines: the
+/// script's own MinMax and the MinMax of each language.
+fn read_script_extents(
+    data: &[u8],
+    offset: usize,
+    budget: &mut ExtentBudget,
+) -> (Option<MinMax>, Vec<(u32, MinMax)>) {
+    let mut languages = Vec::new();
+    let Ok(mut r) = FontReader::new(data).at(offset) else {
+        return (None, languages);
+    };
+    let (Ok(_), Ok(default_rel), Ok(n_languages)) = (r.u16(), r.u16(), r.u16()) else {
+        return (None, languages);
+    };
+    let default_min_max = (default_rel != 0)
+        .then(|| read_min_max(data, offset + default_rel as usize, budget))
+        .flatten();
+    if r.require_room(n_languages as usize, 6).is_err() || !budget.take(n_languages as usize) {
+        return (default_min_max, languages);
+    }
+    for _ in 0..n_languages {
+        let (Ok(tag), Ok(rel)) = (r.u32(), r.u16()) else {
+            break;
+        };
+        if rel == 0 {
+            continue;
+        }
+        if let Some(min_max) = read_min_max(data, offset + rel as usize, budget) {
+            languages.push((tag, min_max));
+        }
+    }
+    (default_min_max, languages)
+}
 /// Reads a BaseAxis; `None` if any of the format checks fail. Offsets stay
 /// `usize` for the same reason as in `read_base_script`.
-fn read_axis(data: &[u8], offset: usize) -> Option<Box<BaseAxis>> {
+///
+/// An axis need not name any baseline: its BaseTagList offset may be NULL,
+/// and its scripts then carry extents only.
+fn read_axis(data: &[u8], offset: usize, budget: &mut ExtentBudget) -> Option<Box<BaseAxis>> {
     let mut r = FontReader::new(data).at(offset).ok()?;
     let base_tag_list_rel = r.u16().ok()?;
     let base_script_list_rel = r.u16().ok()?;
-    if base_tag_list_rel == 0 || base_script_list_rel == 0 {
+    if base_script_list_rel == 0 {
         return None;
     }
-    let base_tag_list_offset = offset + base_tag_list_rel as usize;
-    let mut tl = FontReader::new(data).at(base_tag_list_offset).ok()?;
-    let n_base_tags = tl.u16().ok()?;
-    if n_base_tags == 0 {
-        return None;
+    let mut base_tag_list: Vec<u32> = Vec::new();
+    if base_tag_list_rel != 0 {
+        let mut tl = FontReader::new(data)
+            .at(offset + base_tag_list_rel as usize)
+            .ok()?;
+        let n_base_tags = tl.u16().ok()?;
+        tl.require_room(n_base_tags as usize, 4).ok()?;
+        for _ in 0..n_base_tags {
+            base_tag_list.push(
+                tl.u32()
+                    .expect("require_room above covered one u32 per base tag"),
+            );
+        }
     }
-    tl.require_room(n_base_tags as usize, 4).ok()?;
-    let mut base_tag_list: Vec<u32> = Vec::with_capacity(n_base_tags as usize);
-    for _ in 0..n_base_tags {
-        base_tag_list.push(
-            tl.u32()
-                .expect("require_room above covered one u32 per base tag"),
-        );
-    }
+    let n_base_tags = base_tag_list.len() as u16;
     let base_script_list_offset = offset + base_script_list_rel as usize;
     let mut sl = FontReader::new(data).at(base_script_list_offset).ok()?;
     let n_base_scripts = sl.u16().ok()?;
@@ -142,22 +273,21 @@ fn read_axis(data: &[u8], offset: usize) -> Option<Box<BaseAxis>> {
             .u16()
             .expect("require_room above covered a 6-byte record per script");
         if base_script_rel != 0 {
-            let (default_baseline_tag, base_values) = read_base_script(
-                data,
-                base_script_list_offset + base_script_rel as usize,
-                &base_tag_list,
-                n_base_tags,
-            );
+            let script_offset = base_script_list_offset + base_script_rel as usize;
+            let (default_baseline_tag, base_values) =
+                read_base_script(data, script_offset, &base_tag_list, n_base_tags);
+            let (default_min_max, languages) = read_script_extents(data, script_offset, budget);
             entries.push(BaseScriptEntry {
                 tag,
                 default_baseline_tag,
                 base_values,
+                default_min_max,
+                languages,
             });
         } else {
             entries.push(BaseScriptEntry {
                 tag,
-                default_baseline_tag: 0,
-                base_values: Vec::new(),
+                ..Default::default()
             });
         }
     }
@@ -173,11 +303,12 @@ fn decode_base(data: &[u8]) -> Result<BaseAxisPair, ReadError> {
     r.skip(4)?; // majorVersion(2) + minorVersion(2), unused
     let offset_h = r.u16()?;
     let offset_v = r.u16()?;
+    let mut budget = ExtentBudget::new();
     let horizontal = (offset_h != 0)
-        .then(|| read_axis(data, offset_h as usize))
+        .then(|| read_axis(data, offset_h as usize, &mut budget))
         .flatten();
     let vertical = (offset_v != 0)
-        .then(|| read_axis(data, offset_v as usize))
+        .then(|| read_axis(data, offset_v as usize, &mut budget))
         .flatten();
     Ok((horizontal, vertical))
 }
@@ -200,6 +331,29 @@ pub fn read_base(packet: &Packet) -> Option<Box<BaseTable>> {
         vertical,
     }))
 }
+/// Adds `"min"` and `"max"` to `object`, each only when the extent has it.
+fn push_extent(object: &mut BuiltValue, extent: &Extent) {
+    if let Some(min) = extent.min {
+        object.push_field(b"min", BuiltValue::position(min));
+    }
+    if let Some(max) = extent.max {
+        object.push_field(b"max", BuiltValue::position(max));
+    }
+}
+fn min_max_to_json(min_max: &MinMax) -> BuiltValue {
+    let mut object = BuiltValue::new_object(3);
+    push_extent(&mut object, &min_max.extent);
+    if !min_max.features.is_empty() {
+        let mut features = BuiltValue::new_object(min_max.features.len());
+        for (tag, extent) in &min_max.features {
+            let mut feature = BuiltValue::new_object(2);
+            push_extent(&mut feature, extent);
+            features.push_tag(*tag, feature);
+        }
+        object.push_field(b"features", features);
+    }
+    object
+}
 fn axis_to_json(axis: &BaseAxis) -> BuiltValue {
     let mut _axis = BuiltValue::new_object(axis.entries.len());
     for entry in axis.entries.iter() {
@@ -221,6 +375,16 @@ fn axis_to_json(axis: &BaseAxis) -> BuiltValue {
                 }
             }
             _entry.push_field(b"baselines", _values);
+            if let Some(min_max) = &entry.default_min_max {
+                _entry.push_field(b"minMax", min_max_to_json(min_max));
+            }
+            if !entry.languages.is_empty() {
+                let mut languages = BuiltValue::new_object(entry.languages.len());
+                for (tag, min_max) in &entry.languages {
+                    languages.push_tag(*tag, min_max_to_json(min_max));
+                }
+                _entry.push_field(b"languages", languages);
+            }
             _axis.push_tag(entry.tag, _entry);
         }
     }
@@ -261,6 +425,33 @@ fn base_script_from_json(sr: Option<&ParsedValue>) -> (u32, Vec<BaseValue>) {
     }
     (default_baseline_tag, base_values)
 }
+fn extent_from_json(object: &ParsedValue) -> Extent {
+    let end = |key: &[u8]| object.get(key).and_then(|v| v.as_num()).map(|n| n as Pos);
+    Extent {
+        min: end(b"min"),
+        max: end(b"max"),
+    }
+}
+/// Reads a `"minMax"` object, or the same shape under a language tag.
+/// Features are sorted by tag, as the table lists them.
+fn min_max_from_json(object: &ParsedValue) -> MinMax {
+    let mut features: Vec<(u32, Extent)> = Vec::new();
+    if let Some(fields) = object
+        .get_typed(b"features", JsonType::Object)
+        .and_then(|v| v.as_object())
+    {
+        for (key, val) in fields {
+            if val.as_object().is_some() {
+                features.push((str2tag(Some(&key[..key.len() - 1])), extent_from_json(val)));
+            }
+        }
+    }
+    features.sort_by_key(|f| f.0);
+    MinMax {
+        extent: extent_from_json(object),
+        features,
+    }
+}
 /// `entries` gets only the object-typed values, then is sorted by tag
 /// (stably).
 fn axis_from_json(axis: Option<&ParsedValue>) -> Option<Box<BaseAxis>> {
@@ -271,10 +462,30 @@ fn axis_from_json(axis: Option<&ParsedValue>) -> Option<Box<BaseAxis>> {
             if val.as_object().is_some() {
                 let tag = str2tag(Some(&key[..key.len() - 1]));
                 let (default_baseline_tag, base_values) = base_script_from_json(Some(val));
+                let default_min_max = val
+                    .get_typed(b"minMax", JsonType::Object)
+                    .map(min_max_from_json);
+                let mut languages: Vec<(u32, MinMax)> = Vec::new();
+                if let Some(fields) = val
+                    .get_typed(b"languages", JsonType::Object)
+                    .and_then(|v| v.as_object())
+                {
+                    for (key, val) in fields {
+                        if val.as_object().is_some() {
+                            languages.push((
+                                str2tag(Some(&key[..key.len() - 1])),
+                                min_max_from_json(val),
+                            ));
+                        }
+                    }
+                }
+                languages.sort_by_key(|l| l.0);
                 entries.push(BaseScriptEntry {
                     tag,
                     default_baseline_tag,
                     base_values,
+                    default_min_max,
+                    languages,
                 });
             }
         }
@@ -299,6 +510,36 @@ pub fn parse_base(root: &ParsedValue) -> Option<Box<BaseTable>> {
         }
     }
     base
+}
+/// A format 1 BaseCoord, or a NULL offset for an end the extent lacks.
+fn extent_end_to_bk(end: Option<Pos>) -> otfcc_binary::bk::block::BkCell {
+    bk_ptr(
+        BkCellType::P16,
+        end.map(|coordinate| {
+            bk_new_block(vec![
+                bk_int(BkCellType::B16, 1),
+                bk_int(BkCellType::B16, i32::from(coordinate as i16) as u32),
+            ])
+        }),
+    )
+}
+fn min_max_to_bk(min_max: &MinMax) -> BkBlock {
+    let mut block = bk_new_block(vec![
+        extent_end_to_bk(min_max.extent.min),
+        extent_end_to_bk(min_max.extent.max),
+        bk_int(BkCellType::B16, min_max.features.len() as u32),
+    ]);
+    for (tag, extent) in &min_max.features {
+        bk_push(
+            &mut block,
+            vec![
+                bk_int(BkCellType::B32, *tag),
+                extent_end_to_bk(extent.min),
+                extent_end_to_bk(extent.max),
+            ],
+        );
+    }
+    block
 }
 /// Lays out one axis as a block graph node, ready to be linked into the table.
 pub fn axis_to_bk(axis: &BaseAxis) -> BkBlock {
@@ -375,11 +616,23 @@ pub fn axis_to_bk(axis: &BaseAxis) -> BkBlock {
         // A script with no baseline data has a NULL BaseValues offset,
         // rather than a table setting every baseline to 0.
         let has_values = entry_0.default_baseline_tag != 0 || !entry_0.base_values.is_empty();
-        let script_record: BkBlock = bk_new_block(vec![
+        let mut script_record: BkBlock = bk_new_block(vec![
             bk_ptr(BkCellType::P16, has_values.then_some(base_values)),
-            bk_ptr(BkCellType::P16, None),
-            bk_int(BkCellType::B16, 0),
+            bk_ptr(
+                BkCellType::P16,
+                entry_0.default_min_max.as_ref().map(min_max_to_bk),
+            ),
+            bk_int(BkCellType::B16, entry_0.languages.len() as u32),
         ]);
+        for (tag, min_max) in &entry_0.languages {
+            bk_push(
+                &mut script_record,
+                vec![
+                    bk_int(BkCellType::B32, *tag),
+                    bk_ptr(BkCellType::P16, Some(min_max_to_bk(min_max))),
+                ],
+            );
+        }
         bk_push(
             &mut base_script_list,
             vec![
@@ -388,8 +641,12 @@ pub fn axis_to_bk(axis: &BaseAxis) -> BkBlock {
             ],
         );
     }
+    // An axis that names no baseline has a NULL BaseTagList offset.
     bk_new_block(vec![
-        bk_ptr(BkCellType::P16, Some(base_tag_list)),
+        bk_ptr(
+            BkCellType::P16,
+            (!taglist.items.is_empty()).then_some(base_tag_list),
+        ),
         bk_ptr(BkCellType::P16, Some(base_script_list)),
     ])
 }
@@ -486,12 +743,105 @@ mod parse_base_tests {
         assert!(vertical.is_none());
     }
 
+    // An axis may name no baseline and still list scripts, for their
+    // extents; it used to be dropped whole.
     #[test]
-    fn zero_base_tag_count_makes_the_axis_absent() {
-        let mut data = well_formed_base_table();
-        data[12..14].copy_from_slice(&0u16.to_be_bytes()); // BaseTagCount = 0
-        let (horizontal, _) = decode_base(&data).unwrap();
-        assert!(horizontal.is_none());
+    fn an_axis_without_base_tags_keeps_its_scripts() {
+        for null_offset in [false, true] {
+            let mut data = well_formed_base_table();
+            if null_offset {
+                data[8..10].copy_from_slice(&0u16.to_be_bytes()); // BaseTagListOffset
+            } else {
+                data[12..14].copy_from_slice(&0u16.to_be_bytes()); // BaseTagCount
+            }
+            let (horizontal, _) = decode_base(&data).unwrap();
+            let entries = horizontal.unwrap().entries;
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[0].tag, HANG);
+            assert!(entries[0].base_values.is_empty());
+        }
+    }
+
+    #[test]
+    fn the_record_budget_stays_spent() {
+        let mut budget = ExtentBudget::new();
+        assert!(budget.take(MAX_EXTENT_RECORDS));
+        assert!(!budget.take(1));
+        assert!(!budget.take(0));
+    }
+
+    // A table written by hand from the specification's layout, so that the
+    // reader is not only checked against this crate's own writer.
+    #[test]
+    fn min_max_tables_are_read() {
+        let mut b = Vec::new();
+        b.extend_from_slice(&[0, 1, 0, 0]); // version 1.0
+        b.extend_from_slice(&8u16.to_be_bytes()); // HorizAxisOffset
+        b.extend_from_slice(&0u16.to_be_bytes()); // VertAxisOffset
+        // Axis @8
+        b.extend_from_slice(&0u16.to_be_bytes()); // BaseTagListOffset: NULL
+        b.extend_from_slice(&4u16.to_be_bytes()); // BaseScriptListOffset
+        // BaseScriptList @12
+        b.extend_from_slice(&1u16.to_be_bytes());
+        b.extend_from_slice(b"latn");
+        b.extend_from_slice(&8u16.to_be_bytes()); // BaseScriptOffset -> 20
+        // BaseScript @20
+        b.extend_from_slice(&0u16.to_be_bytes()); // BaseValuesOffset: NULL
+        b.extend_from_slice(&12u16.to_be_bytes()); // DefaultMinMaxOffset -> 32
+        b.extend_from_slice(&1u16.to_be_bytes()); // BaseLangSysCount
+        b.extend_from_slice(b"TRK ");
+        b.extend_from_slice(&34u16.to_be_bytes()); // MinMaxOffset -> 54
+        // MinMax @32: min -250, max 900, one feature with a max only
+        b.extend_from_slice(&14u16.to_be_bytes()); // MinCoordOffset -> 46
+        b.extend_from_slice(&18u16.to_be_bytes()); // MaxCoordOffset -> 50
+        b.extend_from_slice(&1u16.to_be_bytes()); // FeatMinMaxCount
+        b.extend_from_slice(b"smcp");
+        b.extend_from_slice(&0u16.to_be_bytes()); // MinCoordOffset: NULL
+        b.extend_from_slice(&18u16.to_be_bytes()); // MaxCoordOffset -> 50
+        // BaseCoord @46, @50
+        b.extend_from_slice(&1u16.to_be_bytes());
+        b.extend_from_slice(&(-250i16).to_be_bytes());
+        b.extend_from_slice(&1u16.to_be_bytes());
+        b.extend_from_slice(&900i16.to_be_bytes());
+        // MinMax @54: a max only
+        b.extend_from_slice(&0u16.to_be_bytes()); // MinCoordOffset: NULL
+        b.extend_from_slice(&6u16.to_be_bytes()); // MaxCoordOffset -> 60
+        b.extend_from_slice(&0u16.to_be_bytes()); // FeatMinMaxCount
+        b.extend_from_slice(&1u16.to_be_bytes());
+        b.extend_from_slice(&950i16.to_be_bytes());
+
+        let (horizontal, _) = decode_base(&b).unwrap();
+        let entries = horizontal.unwrap().entries;
+        let tag = |t: &[u8; 4]| u32::from_be_bytes(*t);
+        assert_eq!(
+            entries[0].default_min_max,
+            Some(MinMax {
+                extent: Extent {
+                    min: Some(-250.0),
+                    max: Some(900.0),
+                },
+                features: vec![(
+                    tag(b"smcp"),
+                    Extent {
+                        min: None,
+                        max: Some(900.0),
+                    }
+                )],
+            })
+        );
+        assert_eq!(
+            entries[0].languages,
+            vec![(
+                tag(b"TRK "),
+                MinMax {
+                    extent: Extent {
+                        min: None,
+                        max: Some(950.0),
+                    },
+                    features: Vec::new(),
+                }
+            )]
+        );
     }
 
     #[test]
@@ -543,7 +893,7 @@ mod parse_base_tests {
         data[70010..70012].copy_from_slice(&1u16.to_be_bytes());
         data[70012..70016].copy_from_slice(&HANG.to_be_bytes());
         data[70016..70018].copy_from_slice(&0u16.to_be_bytes()); // BaseScriptOffset = 0 (absent)
-        let axis = read_axis(&data, 60000).unwrap();
+        let axis = read_axis(&data, 60000, &mut ExtentBudget::new()).unwrap();
         assert_eq!(axis.entries.len(), 1);
         assert_eq!(axis.entries[0].tag, HANG);
         assert_eq!(axis.entries[0].default_baseline_tag, 0);
@@ -565,11 +915,11 @@ mod parse_base_tests {
                         tag: tag(b"ideo"),
                         coordinate: -120.0,
                     }],
+                    ..Default::default()
                 },
                 BaseScriptEntry {
                     tag: tag(b"latn"),
-                    default_baseline_tag: 0,
-                    base_values: Vec::new(),
+                    ..Default::default()
                 },
             ],
         };
