@@ -1,7 +1,7 @@
 use crate::font::sfnt::Packet;
 use crate::support::primitives::{Pos, TableId};
 use otfcc_binary::Buffer;
-use otfcc_binary::bk::block::{BkBlock, BkCellType, bk_int, bk_new_block, bk_ptr, bk_push};
+use otfcc_binary::bk::block::{BkBlock, BkCell, BkCellType, bk_int, bk_new_block, bk_ptr, bk_push};
 use otfcc_binary::bk::graph::bk_build_block;
 use otfcc_binary::{FontReader, ReadError};
 use otfcc_json::BuiltValue;
@@ -94,6 +94,7 @@ fn read_base_script(
     let Ok(default_index_raw) = r2.u16() else {
         return (0, Vec::new());
     };
+    // An axis without a BaseTagList has no tag for a baseline to be of.
     if n_base_tags == 0 {
         return (0, Vec::new());
     }
@@ -131,37 +132,35 @@ fn read_base_script(
 /// a small table can multiply without bound; no real table comes near this.
 const MAX_EXTENT_RECORDS: usize = 65536;
 
-/// Counts the extent records read so far against `MAX_EXTENT_RECORDS`.
+/// The extent records that may still be read: `None` once the table has
+/// asked for more than `MAX_EXTENT_RECORDS`.
 struct ExtentBudget {
-    left: usize,
-    exhausted: bool,
+    left: Option<usize>,
 }
 impl ExtentBudget {
     fn new() -> Self {
         ExtentBudget {
-            left: MAX_EXTENT_RECORDS,
-            exhausted: false,
+            left: Some(MAX_EXTENT_RECORDS),
         }
     }
     /// Takes `n` records; `false`, with a warning the first time, once the
     /// table has asked for more than there are.
     fn take(&mut self, n: usize) -> bool {
-        if !self.exhausted && n <= self.left {
-            self.left -= n;
-            return true;
-        }
-        if !self.exhausted {
+        let Some(left) = self.left else {
+            return false;
+        };
+        self.left = left.checked_sub(n);
+        if self.left.is_none() {
             tracing::warn!(
                 "[BASE] The table has more than {MAX_EXTENT_RECORDS} extent records. The rest are dropped."
             );
-            self.exhausted = true;
         }
-        false
+        self.left.is_some()
     }
 }
 /// Reads the coordinate of the BaseCoord `rel` bytes into the table at
 /// `table`; `None` when the offset is NULL or the table does not reach that far.
-fn read_extent_end(data: &[u8], table: usize, rel: u16) -> Option<Pos> {
+fn read_base_coord(data: &[u8], table: usize, rel: u16) -> Option<Pos> {
     if rel == 0 {
         return None;
     }
@@ -178,8 +177,8 @@ fn read_min_max(data: &[u8], offset: usize, budget: &mut ExtentBudget) -> Option
     r.require_room(n_features, 8).ok()?;
     let mut min_max = MinMax {
         extent: Extent {
-            min: read_extent_end(data, offset, min_rel),
-            max: read_extent_end(data, offset, max_rel),
+            min: read_base_coord(data, offset, min_rel),
+            max: read_base_coord(data, offset, max_rel),
         },
         features: Vec::new(),
     };
@@ -187,14 +186,15 @@ fn read_min_max(data: &[u8], offset: usize, budget: &mut ExtentBudget) -> Option
         return Some(min_max);
     }
     for _ in 0..n_features {
-        let tag = r.u32().ok()?;
-        let min_rel = r.u16().ok()?;
-        let max_rel = r.u16().ok()?;
+        const COVERED: &str = "require_room above covered an 8-byte record per feature";
+        let tag = r.u32().expect(COVERED);
+        let min_rel = r.u16().expect(COVERED);
+        let max_rel = r.u16().expect(COVERED);
         min_max.features.push((
             tag,
             Extent {
-                min: read_extent_end(data, offset, min_rel),
-                max: read_extent_end(data, offset, max_rel),
+                min: read_base_coord(data, offset, min_rel),
+                max: read_base_coord(data, offset, max_rel),
             },
         ));
     }
@@ -211,7 +211,9 @@ fn read_script_extents(
     let Ok(mut r) = FontReader::new(data).at(offset) else {
         return (None, languages);
     };
-    let (Ok(_), Ok(default_rel), Ok(n_languages)) = (r.u16(), r.u16(), r.u16()) else {
+    // The first field is the BaseValues offset, which `read_base_script`
+    // reads.
+    let (Ok(()), Ok(default_rel), Ok(n_languages)) = (r.skip(2), r.u16(), r.u16()) else {
         return (None, languages);
     };
     let default_min_max = (default_rel != 0)
@@ -221,9 +223,9 @@ fn read_script_extents(
         return (default_min_max, languages);
     }
     for _ in 0..n_languages {
-        let (Ok(tag), Ok(rel)) = (r.u32(), r.u16()) else {
-            break;
-        };
+        const COVERED: &str = "require_room above covered a 6-byte record per language";
+        let tag = r.u32().expect(COVERED);
+        let rel = r.u16().expect(COVERED);
         if rel == 0 {
             continue;
         }
@@ -432,24 +434,31 @@ fn extent_from_json(object: &ParsedValue) -> Extent {
         max: end(b"max"),
     }
 }
-/// Reads a `"minMax"` object, or the same shape under a language tag.
-/// Features are sorted by tag, as the table lists them.
-fn min_max_from_json(object: &ParsedValue) -> MinMax {
-    let mut features: Vec<(u32, Extent)> = Vec::new();
-    if let Some(fields) = object
-        .get_typed(b"features", JsonType::Object)
-        .and_then(|v| v.as_object())
-    {
+/// Reads an object keyed by tag whose values are objects, such as
+/// `"features"` or `"languages"`, sorted by tag as the table lists them.
+fn tagged_objects<T>(
+    object: Option<&ParsedValue>,
+    parse: impl Fn(&ParsedValue) -> T,
+) -> Vec<(u32, T)> {
+    let mut items: Vec<(u32, T)> = Vec::new();
+    if let Some(fields) = object.and_then(|v| v.as_object()) {
         for (key, val) in fields {
             if val.as_object().is_some() {
-                features.push((str2tag(Some(&key[..key.len() - 1])), extent_from_json(val)));
+                items.push((str2tag(Some(&key[..key.len() - 1])), parse(val)));
             }
         }
     }
-    features.sort_by_key(|f| f.0);
+    items.sort_by_key(|item| item.0);
+    items
+}
+/// Reads a `"minMax"` object, or the same shape under a language tag.
+fn min_max_from_json(object: &ParsedValue) -> MinMax {
     MinMax {
         extent: extent_from_json(object),
-        features,
+        features: tagged_objects(
+            object.get_typed(b"features", JsonType::Object),
+            extent_from_json,
+        ),
     }
 }
 /// `entries` gets only the object-typed values, then is sorted by tag
@@ -465,21 +474,10 @@ fn axis_from_json(axis: Option<&ParsedValue>) -> Option<Box<BaseAxis>> {
                 let default_min_max = val
                     .get_typed(b"minMax", JsonType::Object)
                     .map(min_max_from_json);
-                let mut languages: Vec<(u32, MinMax)> = Vec::new();
-                if let Some(fields) = val
-                    .get_typed(b"languages", JsonType::Object)
-                    .and_then(|v| v.as_object())
-                {
-                    for (key, val) in fields {
-                        if val.as_object().is_some() {
-                            languages.push((
-                                str2tag(Some(&key[..key.len() - 1])),
-                                min_max_from_json(val),
-                            ));
-                        }
-                    }
-                }
-                languages.sort_by_key(|l| l.0);
+                let languages = tagged_objects(
+                    val.get_typed(b"languages", JsonType::Object),
+                    min_max_from_json,
+                );
                 entries.push(BaseScriptEntry {
                     tag,
                     default_baseline_tag,
@@ -511,8 +509,8 @@ pub fn parse_base(root: &ParsedValue) -> Option<Box<BaseTable>> {
     }
     base
 }
-/// A format 1 BaseCoord, or a NULL offset for an end the extent lacks.
-fn extent_end_to_bk(end: Option<Pos>) -> otfcc_binary::bk::block::BkCell {
+/// An offset to a format 1 BaseCoord, or NULL for an end the extent lacks.
+fn base_coord_to_bk(end: Option<Pos>) -> BkCell {
     bk_ptr(
         BkCellType::P16,
         end.map(|coordinate| {
@@ -525,8 +523,8 @@ fn extent_end_to_bk(end: Option<Pos>) -> otfcc_binary::bk::block::BkCell {
 }
 fn min_max_to_bk(min_max: &MinMax) -> BkBlock {
     let mut block = bk_new_block(vec![
-        extent_end_to_bk(min_max.extent.min),
-        extent_end_to_bk(min_max.extent.max),
+        base_coord_to_bk(min_max.extent.min),
+        base_coord_to_bk(min_max.extent.max),
         bk_int(BkCellType::B16, min_max.features.len() as u32),
     ]);
     for (tag, extent) in &min_max.features {
@@ -534,8 +532,8 @@ fn min_max_to_bk(min_max: &MinMax) -> BkBlock {
             &mut block,
             vec![
                 bk_int(BkCellType::B32, *tag),
-                extent_end_to_bk(extent.min),
-                extent_end_to_bk(extent.max),
+                base_coord_to_bk(extent.min),
+                base_coord_to_bk(extent.max),
             ],
         );
     }
@@ -744,7 +742,7 @@ mod parse_base_tests {
     }
 
     // An axis may name no baseline and still list scripts, for their
-    // extents; it used to be dropped whole.
+    // extents.
     #[test]
     fn an_axis_without_base_tags_keeps_its_scripts() {
         for null_offset in [false, true] {
@@ -762,12 +760,51 @@ mod parse_base_tests {
         }
     }
 
+    // Offsets may point at one table many times over: here 300 scripts
+    // share one BaseScript, whose 300 languages share one MinMax, which
+    // asks for 180,000 records from a table of under 4 KB.
     #[test]
-    fn the_record_budget_stays_spent() {
-        let mut budget = ExtentBudget::new();
-        assert!(budget.take(MAX_EXTENT_RECORDS));
-        assert!(!budget.take(1));
-        assert!(!budget.take(0));
+    #[cfg_attr(miri, ignore = "reads 65,536 records")]
+    fn records_reached_many_times_over_are_read_up_to_the_budget() {
+        const N: u16 = 300;
+        let mut b = Vec::new();
+        b.extend_from_slice(&[0, 1, 0, 0]); // version 1.0
+        b.extend_from_slice(&8u16.to_be_bytes()); // HorizAxisOffset
+        b.extend_from_slice(&0u16.to_be_bytes()); // VertAxisOffset
+        // Axis @8
+        b.extend_from_slice(&0u16.to_be_bytes()); // BaseTagListOffset: NULL
+        b.extend_from_slice(&4u16.to_be_bytes()); // BaseScriptListOffset
+        // BaseScriptList @12: every record points at the one BaseScript
+        let script_rel = 2 + 6 * N;
+        b.extend_from_slice(&N.to_be_bytes());
+        for _ in 0..N {
+            b.extend_from_slice(b"latn");
+            b.extend_from_slice(&script_rel.to_be_bytes());
+        }
+        // BaseScript: every language points at the one MinMax
+        let min_max_rel = 6 + 6 * N;
+        b.extend_from_slice(&0u16.to_be_bytes()); // BaseValuesOffset: NULL
+        b.extend_from_slice(&0u16.to_be_bytes()); // DefaultMinMaxOffset: NULL
+        b.extend_from_slice(&N.to_be_bytes());
+        for _ in 0..N {
+            b.extend_from_slice(b"TRK ");
+            b.extend_from_slice(&min_max_rel.to_be_bytes());
+        }
+        // MinMax: a max only
+        b.extend_from_slice(&0u16.to_be_bytes()); // MinCoordOffset: NULL
+        b.extend_from_slice(&6u16.to_be_bytes()); // MaxCoordOffset
+        b.extend_from_slice(&0u16.to_be_bytes()); // FeatMinMaxCount
+        b.extend_from_slice(&1u16.to_be_bytes());
+        b.extend_from_slice(&950i16.to_be_bytes());
+
+        let (horizontal, _) = decode_base(&b).unwrap();
+        let entries = horizontal.unwrap().entries;
+        assert_eq!(entries.len(), usize::from(N));
+        assert_eq!(entries[0].languages.len(), usize::from(N));
+        assert_eq!(entries[0].languages[0].1.extent.max, Some(950.0));
+        assert!(entries[usize::from(N) - 1].languages.is_empty());
+        let read: usize = entries.iter().map(|e| e.languages.len()).sum();
+        assert!(read <= MAX_EXTENT_RECORDS, "{read}");
     }
 
     // A table written by hand from the specification's layout, so that the
