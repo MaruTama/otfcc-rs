@@ -834,6 +834,55 @@ mod parse_base_tests {
         assert!(read <= MAX_RECORDS, "{read}");
     }
 
+    // 10,000 scripts share one BaseScript of 8 baselines and nothing else,
+    // so the baselines alone spend the budget: the first 8,192 scripts get
+    // theirs, and every script keeps its record.
+    #[test]
+    #[cfg_attr(miri, ignore = "reads 65,536 records")]
+    fn baselines_alone_spend_the_budget() {
+        const SCRIPTS: u16 = 10_000;
+        const TAGS: u16 = 8;
+        let mut b = Vec::new();
+        b.extend_from_slice(&[0, 1, 0, 0]); // version 1.0
+        b.extend_from_slice(&8u16.to_be_bytes()); // HorizAxisOffset
+        b.extend_from_slice(&0u16.to_be_bytes()); // VertAxisOffset
+        // Axis @8
+        b.extend_from_slice(&4u16.to_be_bytes()); // BaseTagListOffset
+        b.extend_from_slice(&(4 + 2 + 4 * TAGS).to_be_bytes()); // BaseScriptListOffset
+        b.extend_from_slice(&TAGS.to_be_bytes());
+        for i in 0..TAGS {
+            b.extend_from_slice(&[b'b', b'a', b's', b'0' + i as u8]);
+        }
+        // BaseScriptList: every record points at the one BaseScript
+        let script_rel = 2 + 6 * SCRIPTS;
+        b.extend_from_slice(&SCRIPTS.to_be_bytes());
+        for _ in 0..SCRIPTS {
+            b.extend_from_slice(b"latn");
+            b.extend_from_slice(&script_rel.to_be_bytes());
+        }
+        // BaseScript: BaseValues follows it; no MinMax, no language
+        b.extend_from_slice(&6u16.to_be_bytes());
+        b.extend_from_slice(&0u16.to_be_bytes());
+        b.extend_from_slice(&0u16.to_be_bytes());
+        // BaseValues: every coordinate offset points at the one BaseCoord
+        b.extend_from_slice(&0u16.to_be_bytes()); // DefaultIndex
+        b.extend_from_slice(&TAGS.to_be_bytes());
+        for _ in 0..TAGS {
+            b.extend_from_slice(&(4 + 2 * TAGS).to_be_bytes());
+        }
+        b.extend_from_slice(&1u16.to_be_bytes());
+        b.extend_from_slice(&(-120i16).to_be_bytes());
+
+        let (horizontal, _) = decode_base(&b).unwrap();
+        let entries = horizontal.unwrap().entries;
+        assert_eq!(entries.len(), usize::from(SCRIPTS));
+        let full = MAX_RECORDS / usize::from(TAGS);
+        assert_eq!(entries[full - 1].base_values.len(), usize::from(TAGS));
+        assert_eq!(entries[full - 1].base_values[7].coordinate, -120.0);
+        assert!(entries[full].base_values.is_empty());
+        assert!(entries[usize::from(SCRIPTS) - 1].base_values.is_empty());
+    }
+
     // A table written by hand from the specification's layout, so that the
     // reader is not only checked against this crate's own writer.
     #[test]
