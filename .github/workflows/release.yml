@@ -1,0 +1,171 @@
+name: Release binaries
+
+# Builds otfccbuild and otfccdump for Linux x64 and macOS arm64, and attaches
+# one archive per platform to a GitHub Release, each with a SHA-256 file:
+#
+#   otfcc-rs-v0.10.4-x86_64-unknown-linux-gnu.tar.gz
+#   otfcc-rs-v0.10.4-x86_64-unknown-linux-gnu.tar.gz.sha256
+#   otfcc-rs-v0.10.4-aarch64-apple-darwin.tar.gz
+#   otfcc-rs-v0.10.4-aarch64-apple-darwin.tar.gz.sha256
+#
+# The name is otfcc-rs-<tag>-<Rust target>.tar.gz, so a user builds the URL
+# from the tag and the platform alone. An archive holds otfccbuild, otfccdump
+# and LICENSE, with no directory around them.
+#
+# A release is made only by pushing a tag vX.Y.Z, and X.Y.Z must be the
+# version in Cargo.toml, which is what `--version` prints. A manual run, and
+# a pull request that changes this file, build and check the same archives
+# and keep them as artifacts of the run; they publish nothing.
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+  workflow_dispatch: {}
+
+# Only the `release` job may write, and only to releases.
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # glibc, not musl: both give the same bytes for every test and
+          # corpus font, but musl's allocator makes otfccdump take twice as
+          # long. The price is a floor on the glibc version, checked below.
+          # The runner is named by version so that the floor moves only when
+          # this line does.
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-24.04
+          - target: aarch64-apple-darwin
+            runner: macos-latest
+    runs-on: ${{ matrix.runner }}
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      # The compiler is the one rust-toolchain.toml names. Older rustup
+      # installs it on `rustup show`, newer rustup on `toolchain install`.
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install || rustup show
+          rustc --version --verbose
+          test "$(rustc --version --verbose | sed -n 's/^host: //p')" = "$TARGET"
+
+      - name: Name the archive
+        run: |
+          version=$(sed -n '/^\[package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          test -n "$version"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            # The tag and the version the tools print must be one number.
+            test "$GITHUB_REF_NAME" = "v$version"
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "ARCHIVE=otfcc-rs-v$version-$TARGET.tar.gz" >> "$GITHUB_ENV"
+
+      - name: cargo build
+        run: cargo build --release --locked
+
+      - name: Check that both tools run
+        run: |
+          for tool in otfccbuild otfccdump; do
+            out=$(target/release/$tool --version)
+            echo "$out"
+            case "$out" in *"version $VERSION."*) ;; *) echo "unexpected version"; exit 1 ;; esac
+          done
+          # One font through both tools, as a user would.
+          target/release/otfccdump tests/payload/iosevka-r.ttf -o "$RUNNER_TEMP/font.json"
+          target/release/otfccbuild "$RUNNER_TEMP/font.json" -o "$RUNNER_TEMP/font.ttf"
+          test -s "$RUNNER_TEMP/font.ttf"
+
+      # Debian 12 has glibc 2.36 and Ubuntu 22.04 has 2.35; a binary that
+      # asks for a newer one than this does not start there.
+      - name: Check the glibc version the tools need
+        if: runner.os == 'Linux'
+        run: |
+          for tool in otfccbuild otfccdump; do
+            need=$(objdump -T target/release/$tool | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
+            echo "$tool needs $need"
+            test "$(printf '%s\n' "$need" GLIBC_2.34 | sort -V | tail -1)" = GLIBC_2.34
+          done
+
+      - name: Pack
+        run: |
+          mkdir dist
+          tar -czf "dist/$ARCHIVE" LICENSE -C target/release otfccbuild otfccdump
+          cd dist
+          if command -v sha256sum >/dev/null; then
+            sha256sum "$ARCHIVE" > "$ARCHIVE.sha256"
+          else
+            shasum -a 256 "$ARCHIVE" > "$ARCHIVE.sha256"
+          fi
+          cat "$ARCHIVE.sha256"
+          tar -tzvf "$ARCHIVE"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error
+
+  # The Linux archive, taken the way a user takes it, on the systems it is
+  # promised for: GitHub's ubuntu-latest and Debian trixie.
+  verify-linux:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: x86_64-unknown-linux-gnu
+          path: dist
+
+      - name: Check the SHA-256 and unpack
+        run: |
+          cd dist
+          sha256sum -c ./*.sha256
+          mkdir bin
+          tar -xzf ./*.tar.gz -C bin
+          ls -l bin
+
+      - name: Run on ubuntu-latest
+        run: |
+          . /etc/os-release && echo "$PRETTY_NAME, $(ldd --version | head -1)"
+          dist/bin/otfccbuild --version
+          dist/bin/otfccdump --version
+
+      - name: Run on Debian trixie
+        run: |
+          for image in debian:trixie-slim python:3.11-slim-trixie; do
+            docker run --rm -v "$PWD/dist/bin:/opt/otfcc:ro" "$image" sh -c '
+              . /etc/os-release && echo "$PRETTY_NAME, $(ldd --version | head -1)"
+              /opt/otfcc/otfccbuild --version && /opt/otfcc/otfccdump --version'
+          done
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [build, verify-linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ls -l dist
+          (cd dist && sha256sum -c ./*.sha256)
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes dist/*
