@@ -109,6 +109,19 @@ cargo doc --workspace --no-deps --locked
   結果を見る。ランナー不足で取り消されていたら、そのワークフローだけの
   再実行を依頼する（API からは再実行できない）。
 
+## リリース
+
+ビルド済みのバイナリは、ワークフロー「Release binaries」
+（`.github/workflows/release.yml`）が GitHub Releases に付ける。
+
+- 版は `Cargo.toml` の `version`。タグは `v` を付けたもの（`v0.10.5`）。
+  版を上げる PR は、`src/version.rs` と `tests/golden` も一緒に変える。
+- 公開は、Actions の画面で「Release binaries」を master に対して手動で走らせ、
+  「publish」にチェックを入れる。タグはワークフローが作る。同じタグがすでに
+  あれば失敗するので、先に版を上げる。
+- クラウドのセッションからは、タグの push も、ワークフローの手動の起動も
+  できない。公開は人に依頼し、終わったらリリースのファイルと SHA-256 を確かめる。
+
 ## 承認が要るもの
 
 - ソースを外部のモデルに送る検査（jevlint の外部モデル判定）は、実行のたびに

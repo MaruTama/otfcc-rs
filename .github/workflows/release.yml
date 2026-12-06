@@ -12,10 +12,16 @@ name: Release binaries
 # from the tag and the platform alone. An archive holds otfccbuild, otfccdump
 # and LICENSE, with no directory around them.
 #
-# A release is made only by pushing a tag vX.Y.Z, and X.Y.Z must be the
-# version in Cargo.toml, which is what `--version` prints. A manual run, and
-# a pull request that changes this file, build and check the same archives
-# and keep them as artifacts of the run; they publish nothing.
+# A release is made in one of two ways, and its tag is always vX.Y.Z with
+# X.Y.Z the version in Cargo.toml, which is what `--version` prints:
+#
+#   - a manual run on master with "publish" ticked. The run makes the tag
+#     on the commit it built, and fails if the tag is already there.
+#   - pushing the tag vX.Y.Z.
+#
+# A manual run without "publish", and a pull request that changes this file,
+# build and check the same archives and keep them as artifacts of the run;
+# they publish nothing.
 on:
   push:
     tags:
@@ -23,7 +29,12 @@ on:
   pull_request:
     paths:
       - ".github/workflows/release.yml"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish a release (tag v<version in Cargo.toml> on this commit)"
+        type: boolean
+        default: false
 
 # Only the `release` job may write, and only to releases.
 permissions:
@@ -47,6 +58,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     env:
       TARGET: ${{ matrix.target }}
+      PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -67,6 +79,9 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             # The tag and the version the tools print must be one number.
             test "$GITHUB_REF_NAME" = "v$version"
+          elif [ "$PUBLISH" = true ]; then
+            # A release is cut from the trunk, not from a branch under review.
+            test "$GITHUB_REF" = refs/heads/master
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "ARCHIVE=otfcc-rs-v$version-$TARGET.tar.gz" >> "$GITHUB_ENV"
@@ -150,7 +165,7 @@ jobs:
           done
 
   release:
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.publish)
     needs: [build, verify-linux]
     runs-on: ubuntu-latest
     permissions:
@@ -168,4 +183,21 @@ jobs:
         run: |
           ls -l dist
           (cd dist && sha256sum -c ./*.sha256)
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes dist/*
+          # The archives carry the version they were built from.
+          name=$(basename dist/otfcc-rs-v*-x86_64-unknown-linux-gnu.tar.gz)
+          tag=${name#otfcc-rs-}
+          tag=${tag%-x86_64-unknown-linux-gnu.tar.gz}
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            test "$tag" = "$GITHUB_REF_NAME"
+            gh release create "$tag" --verify-tag --title "$tag" --generate-notes dist/*
+          else
+            # A manual run makes the tag. An existing tag would be reused as
+            # it is, on whatever commit it names, so refuse it.
+            if found=$(gh api "repos/$GH_REPO/git/ref/tags/$tag" 2>&1); then
+              echo "tag $tag already exists; raise the version in Cargo.toml first"
+              exit 1
+            fi
+            # Anything but "no such tag" leaves the question open.
+            case "$found" in *"HTTP 404"*) ;; *) echo "$found"; exit 1 ;; esac
+            gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --generate-notes dist/*
+          fi
