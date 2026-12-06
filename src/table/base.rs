@@ -57,6 +57,38 @@ pub struct BaseTable {
 pub struct BaseTagList {
     pub items: Vec<u32>,
 }
+/// The most baseline, MinMax, language and feature records read from one
+/// `BASE` table. Offsets may point at one table many times over, so the
+/// counts in a small table can multiply without bound; no real table comes
+/// near this.
+const MAX_RECORDS: usize = 65536;
+
+/// The records that may still be read: `None` once the table has asked for
+/// more than `MAX_RECORDS`.
+struct RecordBudget {
+    left: Option<usize>,
+}
+impl RecordBudget {
+    fn new() -> Self {
+        RecordBudget {
+            left: Some(MAX_RECORDS),
+        }
+    }
+    /// Takes `n` records; `false`, with a warning the first time, once the
+    /// table has asked for more than there are.
+    fn take(&mut self, n: usize) -> bool {
+        let Some(left) = self.left else {
+            return false;
+        };
+        self.left = left.checked_sub(n);
+        if self.left.is_none() {
+            tracing::warn!(
+                "[BASE] The table has more than {MAX_RECORDS} baseline and extent records. The rest are dropped."
+            );
+        }
+        self.left.is_some()
+    }
+}
 fn read_base_value(data: &[u8], offset: usize) -> i16 {
     FontReader::new(data)
         .at(offset)
@@ -77,6 +109,7 @@ fn read_base_script(
     offset: usize,
     base_tag_list: &[u32],
     n_base_tags: u16,
+    budget: &mut RecordBudget,
 ) -> (u32, Vec<BaseValue>) {
     let Ok(mut r) = FontReader::new(data).at(offset) else {
         return (0, Vec::new());
@@ -109,6 +142,9 @@ fn read_base_script(
     if r2.require_room(base_values_count as usize, 2).is_err() {
         return (0, Vec::new());
     }
+    if !budget.take(base_values_count as usize) {
+        return (0, Vec::new());
+    }
     let mut base_values: Vec<BaseValue> = Vec::with_capacity(base_values_count as usize);
     for j in 0..base_values_count {
         let tag = base_tag_list[j as usize];
@@ -127,37 +163,6 @@ fn read_base_script(
     }
     (default_baseline_tag, base_values)
 }
-/// The most MinMax, language and feature records read from one `BASE`
-/// table. Offsets may point at one table many times over, so the counts in
-/// a small table can multiply without bound; no real table comes near this.
-const MAX_EXTENT_RECORDS: usize = 65536;
-
-/// The extent records that may still be read: `None` once the table has
-/// asked for more than `MAX_EXTENT_RECORDS`.
-struct ExtentBudget {
-    left: Option<usize>,
-}
-impl ExtentBudget {
-    fn new() -> Self {
-        ExtentBudget {
-            left: Some(MAX_EXTENT_RECORDS),
-        }
-    }
-    /// Takes `n` records; `false`, with a warning the first time, once the
-    /// table has asked for more than there are.
-    fn take(&mut self, n: usize) -> bool {
-        let Some(left) = self.left else {
-            return false;
-        };
-        self.left = left.checked_sub(n);
-        if self.left.is_none() {
-            tracing::warn!(
-                "[BASE] The table has more than {MAX_EXTENT_RECORDS} extent records. The rest are dropped."
-            );
-        }
-        self.left.is_some()
-    }
-}
 /// Reads the coordinate of the BaseCoord `rel` bytes into the table at
 /// `table`; `None` when the offset is NULL or the table does not reach that far.
 fn read_base_coord(data: &[u8], table: usize, rel: u16) -> Option<Pos> {
@@ -169,7 +174,7 @@ fn read_base_coord(data: &[u8], table: usize, rel: u16) -> Option<Pos> {
     r.i16().ok().map(Pos::from)
 }
 /// Reads the MinMax table at `offset`; `None` when it is cut short.
-fn read_min_max(data: &[u8], offset: usize, budget: &mut ExtentBudget) -> Option<MinMax> {
+fn read_min_max(data: &[u8], offset: usize, budget: &mut RecordBudget) -> Option<MinMax> {
     let mut r = FontReader::new(data).at(offset).ok()?;
     let min_rel = r.u16().ok()?;
     let max_rel = r.u16().ok()?;
@@ -205,7 +210,7 @@ fn read_min_max(data: &[u8], offset: usize, budget: &mut ExtentBudget) -> Option
 fn read_script_extents(
     data: &[u8],
     offset: usize,
-    budget: &mut ExtentBudget,
+    budget: &mut RecordBudget,
 ) -> (Option<MinMax>, Vec<(u32, MinMax)>) {
     let mut languages = Vec::new();
     let Ok(mut r) = FontReader::new(data).at(offset) else {
@@ -240,7 +245,7 @@ fn read_script_extents(
 ///
 /// An axis need not name any baseline: its BaseTagList offset may be NULL,
 /// and its scripts then carry extents only.
-fn read_axis(data: &[u8], offset: usize, budget: &mut ExtentBudget) -> Option<Box<BaseAxis>> {
+fn read_axis(data: &[u8], offset: usize, budget: &mut RecordBudget) -> Option<Box<BaseAxis>> {
     let mut r = FontReader::new(data).at(offset).ok()?;
     let base_tag_list_rel = r.u16().ok()?;
     let base_script_list_rel = r.u16().ok()?;
@@ -277,7 +282,7 @@ fn read_axis(data: &[u8], offset: usize, budget: &mut ExtentBudget) -> Option<Bo
         if base_script_rel != 0 {
             let script_offset = base_script_list_offset + base_script_rel as usize;
             let (default_baseline_tag, base_values) =
-                read_base_script(data, script_offset, &base_tag_list, n_base_tags);
+                read_base_script(data, script_offset, &base_tag_list, n_base_tags, budget);
             let (default_min_max, languages) = read_script_extents(data, script_offset, budget);
             entries.push(BaseScriptEntry {
                 tag,
@@ -305,7 +310,7 @@ fn decode_base(data: &[u8]) -> Result<BaseAxisPair, ReadError> {
     r.skip(4)?; // majorVersion(2) + minorVersion(2), unused
     let offset_h = r.u16()?;
     let offset_v = r.u16()?;
-    let mut budget = ExtentBudget::new();
+    let mut budget = RecordBudget::new();
     let horizontal = (offset_h != 0)
         .then(|| read_axis(data, offset_h as usize, &mut budget))
         .flatten();
@@ -804,7 +809,78 @@ mod parse_base_tests {
         assert_eq!(entries[0].languages[0].1.extent.max, Some(950.0));
         assert!(entries[usize::from(N) - 1].languages.is_empty());
         let read: usize = entries.iter().map(|e| e.languages.len()).sum();
-        assert!(read <= MAX_EXTENT_RECORDS, "{read}");
+        assert!(read <= MAX_RECORDS, "{read}");
+    }
+
+    // Offsets may overlap: a table filled with one 16-bit value X has X
+    // scripts, each reading X baselines (#764). The baselines read are
+    // bounded like the extent records.
+    #[test]
+    #[cfg_attr(miri, ignore = "reads 65,536 records")]
+    fn baselines_reached_many_times_over_are_read_up_to_the_budget() {
+        const X: u16 = 0x400;
+        let mut b = Vec::new();
+        b.extend_from_slice(&[0, 1, 0, 0]); // version 1.0
+        b.extend_from_slice(&8u16.to_be_bytes()); // HorizAxisOffset
+        b.extend_from_slice(&0u16.to_be_bytes()); // VertAxisOffset
+        for _ in 0..(8 * usize::from(X) + 64) / 2 {
+            b.extend_from_slice(&X.to_be_bytes());
+        }
+        let (horizontal, _) = decode_base(&b).unwrap();
+        let entries = horizontal.unwrap().entries;
+        assert_eq!(entries.len(), usize::from(X));
+        assert_eq!(entries[0].base_values.len(), usize::from(X));
+        let read: usize = entries.iter().map(|e| e.base_values.len()).sum();
+        assert!(read <= MAX_RECORDS, "{read}");
+    }
+
+    // 10,000 scripts share one BaseScript of 8 baselines and nothing else,
+    // so the baselines alone spend the budget: the first 8,192 scripts get
+    // theirs, and every script keeps its record.
+    #[test]
+    #[cfg_attr(miri, ignore = "reads 65,536 records")]
+    fn baselines_alone_spend_the_budget() {
+        const SCRIPTS: u16 = 10_000;
+        const TAGS: u16 = 8;
+        let mut b = Vec::new();
+        b.extend_from_slice(&[0, 1, 0, 0]); // version 1.0
+        b.extend_from_slice(&8u16.to_be_bytes()); // HorizAxisOffset
+        b.extend_from_slice(&0u16.to_be_bytes()); // VertAxisOffset
+        // Axis @8
+        b.extend_from_slice(&4u16.to_be_bytes()); // BaseTagListOffset
+        b.extend_from_slice(&(4 + 2 + 4 * TAGS).to_be_bytes()); // BaseScriptListOffset
+        b.extend_from_slice(&TAGS.to_be_bytes());
+        for i in 0..TAGS {
+            b.extend_from_slice(&[b'b', b'a', b's', b'0' + i as u8]);
+        }
+        // BaseScriptList: every record points at the one BaseScript
+        let script_rel = 2 + 6 * SCRIPTS;
+        b.extend_from_slice(&SCRIPTS.to_be_bytes());
+        for _ in 0..SCRIPTS {
+            b.extend_from_slice(b"latn");
+            b.extend_from_slice(&script_rel.to_be_bytes());
+        }
+        // BaseScript: BaseValues follows it; no MinMax, no language
+        b.extend_from_slice(&6u16.to_be_bytes());
+        b.extend_from_slice(&0u16.to_be_bytes());
+        b.extend_from_slice(&0u16.to_be_bytes());
+        // BaseValues: every coordinate offset points at the one BaseCoord
+        b.extend_from_slice(&0u16.to_be_bytes()); // DefaultIndex
+        b.extend_from_slice(&TAGS.to_be_bytes());
+        for _ in 0..TAGS {
+            b.extend_from_slice(&(4 + 2 * TAGS).to_be_bytes());
+        }
+        b.extend_from_slice(&1u16.to_be_bytes());
+        b.extend_from_slice(&(-120i16).to_be_bytes());
+
+        let (horizontal, _) = decode_base(&b).unwrap();
+        let entries = horizontal.unwrap().entries;
+        assert_eq!(entries.len(), usize::from(SCRIPTS));
+        let full = MAX_RECORDS / usize::from(TAGS);
+        assert_eq!(entries[full - 1].base_values.len(), usize::from(TAGS));
+        assert_eq!(entries[full - 1].base_values[7].coordinate, -120.0);
+        assert!(entries[full].base_values.is_empty());
+        assert!(entries[usize::from(SCRIPTS) - 1].base_values.is_empty());
     }
 
     // A table written by hand from the specification's layout, so that the
@@ -888,7 +964,8 @@ mod parse_base_tests {
         // wrong count.
         let base_tag_list = vec![HANG, HANG];
         let data = well_formed_base_table();
-        let (tag, values) = read_base_script(&data, 26, &base_tag_list, 2);
+        let (tag, values) =
+            read_base_script(&data, 26, &base_tag_list, 2, &mut RecordBudget::new());
         assert_eq!(tag, 0);
         assert!(values.is_empty());
     }
@@ -909,7 +986,8 @@ mod parse_base_tests {
         data[70004..70006].copy_from_slice(&6u16.to_be_bytes()); // BaseCoordOffset[0]
         data[70006..70008].copy_from_slice(&1u16.to_be_bytes()); // format
         data[70008..70010].copy_from_slice(&500i16.to_be_bytes()); // Coordinate
-        let (default_baseline_tag, base_values) = read_base_script(&data, 60000, &base_tag_list, 1);
+        let (default_baseline_tag, base_values) =
+            read_base_script(&data, 60000, &base_tag_list, 1, &mut RecordBudget::new());
         assert_eq!(default_baseline_tag, HANG);
         assert_eq!(base_values.len(), 1);
         assert_eq!(base_values[0].coordinate, 500.0);
@@ -930,7 +1008,7 @@ mod parse_base_tests {
         data[70010..70012].copy_from_slice(&1u16.to_be_bytes());
         data[70012..70016].copy_from_slice(&HANG.to_be_bytes());
         data[70016..70018].copy_from_slice(&0u16.to_be_bytes()); // BaseScriptOffset = 0 (absent)
-        let axis = read_axis(&data, 60000, &mut ExtentBudget::new()).unwrap();
+        let axis = read_axis(&data, 60000, &mut RecordBudget::new()).unwrap();
         assert_eq!(axis.entries.len(), 1);
         assert_eq!(axis.entries[0].tag, HANG);
         assert_eq!(axis.entries[0].default_baseline_tag, 0);
