@@ -9,8 +9,10 @@ name: Release binaries
 #   otfcc-rs-v0.10.5-aarch64-apple-darwin.tar.gz.sha256
 #
 # The name is otfcc-rs-<tag>-<Rust target>.tar.gz, so a user builds the URL
-# from the tag and the platform alone. An archive holds otfccbuild, otfccdump
-# and LICENSE, with no directory around them.
+# from the tag and the platform alone. An archive holds otfccbuild and
+# otfccdump with no directory around them, and beside them LICENSE, NOTICE
+# and THIRD-PARTY-LICENSES.txt: the binaries link their dependencies
+# statically, so the archive must carry those licenses too.
 #
 # A release is made in one of two ways, and its tag is always vX.Y.Z with
 # X.Y.Z the version in Cargo.toml, which is what `--version` prints:
@@ -29,6 +31,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/release.yml"
+      - "scripts/third-party-licenses.py"
   workflow_dispatch:
     inputs:
       publish:
@@ -115,7 +118,10 @@ jobs:
       - name: Pack
         run: |
           mkdir dist
-          tar -czf "dist/$ARCHIVE" LICENSE -C target/release otfccbuild otfccdump
+          python3 scripts/third-party-licenses.py --target "$TARGET" -o "$RUNNER_TEMP/THIRD-PARTY-LICENSES.txt"
+          tar -czf "dist/$ARCHIVE" LICENSE NOTICE \
+            -C "$RUNNER_TEMP" THIRD-PARTY-LICENSES.txt \
+            -C "$GITHUB_WORKSPACE/target/release" otfccbuild otfccdump
           cd dist
           if command -v sha256sum >/dev/null; then
             sha256sum "$ARCHIVE" > "$ARCHIVE.sha256"
@@ -187,9 +193,15 @@ jobs:
           name=$(basename dist/otfcc-rs-v*-x86_64-unknown-linux-gnu.tar.gz)
           tag=${name#otfcc-rs-}
           tag=${tag%-x86_64-unknown-linux-gnu.tar.gz}
+          # The notes list what changed since the release before this one.
+          # Left to itself GitHub picks the start among every tag, and this
+          # repository has dozens from the C version's history, so name it.
+          previous=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
+          test -n "$previous" && test "$previous" != "$tag"
+          set -- --title "$tag" --generate-notes --notes-start-tag "$previous"
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             test "$tag" = "$GITHUB_REF_NAME"
-            gh release create "$tag" --verify-tag --title "$tag" --generate-notes dist/*
+            gh release create "$tag" --verify-tag "$@" dist/*
           else
             # A manual run makes the tag. An existing tag would be reused as
             # it is, on whatever commit it names, so refuse it.
@@ -199,5 +211,5 @@ jobs:
             fi
             # Anything but "no such tag" leaves the question open.
             case "$found" in *"HTTP 404"*) ;; *) echo "$found"; exit 1 ;; esac
-            gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --generate-notes dist/*
+            gh release create "$tag" --target "$GITHUB_SHA" "$@" dist/*
           fi

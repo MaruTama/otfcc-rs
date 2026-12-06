@@ -1,14 +1,13 @@
-<p align="center"><img src="https://raw.githubusercontent.com/caryll/design/master/caryll-logo-libs-githubreadme.png" width=200></p><h1 align="center">otfcc-rs</h1><p align="center"><a target="_blank" href="https://github.com/MaruTama/otfcc-rs/actions/workflows/rust.yml"><img src="https://github.com/MaruTama/otfcc-rs/actions/workflows/rust.yml/badge.svg" alt=""></a> <a href="https://github.com/caryll/otfcc/releases"><img src="https://img.shields.io/github/release/caryll/otfcc.svg" alt="Version"></a> <a target="_blank" href="https://gitter.im/caryll/otfcc"><img src="https://img.shields.io/gitter/room/caryll/otfcc.svg" alt=""></a></p>
+<p align="center"><img src="https://raw.githubusercontent.com/caryll/design/master/caryll-logo-libs-githubreadme.png" width=200></p><h1 align="center">otfcc-rs</h1><p align="center"><a target="_blank" href="https://github.com/MaruTama/otfcc-rs/actions/workflows/rust.yml"><img src="https://github.com/MaruTama/otfcc-rs/actions/workflows/rust.yml/badge.svg" alt=""></a> <a href="https://github.com/MaruTama/otfcc-rs/releases/latest"><img src="https://img.shields.io/github/v/release/MaruTama/otfcc-rs" alt="Latest release"></a></p>
 
 `otfcc-rs` is a fork of [otfcc](https://github.com/caryll/otfcc), a library and
-utility for parsing and writing OpenType font files, migrated from C to Rust
-— see [`RUST_MIGRATION.md`](RUST_MIGRATION.md) for the migration's status,
-design decisions, and full history. The original C implementation has since
-been fully retired; the sections below (installation, usage) describe
-prebuilt binaries and package-manager installs from the project's C-era
-releases, which still work the same way. For building or testing the Rust
-port itself from source, see `RUST_MIGRATION.md`'s "Everyday use" section
-instead.
+utility for parsing and writing OpenType font files, migrated from C to Rust.
+The original C implementation has been fully retired;
+[`RUST_MIGRATION.md`](RUST_MIGRATION.md) has the migration's design decisions
+and history. Prebuilt binaries are on this repository's
+[releases](https://github.com/MaruTama/otfcc-rs/releases) page, and the
+[latest one](https://github.com/MaruTama/otfcc-rs/releases/latest) is the
+one to take; see [Installation](#installation).
 
 ## Key features
 
@@ -30,8 +29,11 @@ Each [release](https://github.com/MaruTama/otfcc-rs/releases) carries
 | Linux x64 (glibc 2.34 or newer: Ubuntu 22.04, Debian 12 and later) | `otfcc-rs-<tag>-x86_64-unknown-linux-gnu.tar.gz` |
 | macOS arm64 (Apple silicon) | `otfcc-rs-<tag>-aarch64-apple-darwin.tar.gz` |
 
-An archive holds the two tools and `LICENSE`, with no directory around
-them. Beside each archive is `<archive>.sha256`, one line in the form
+An archive holds the two tools with no directory around them, and three
+text files: `LICENSE` (Apache License 2.0, the license of otfcc-rs),
+`NOTICE`, and `THIRD-PARTY-LICENSES.txt`, the licenses of the code the
+tools are built from. Keep the three with the tools when you pass the
+binaries on. Beside each archive is `<archive>.sha256`, one line in the form
 `sha256sum` writes. The address of a file is
 `https://github.com/MaruTama/otfcc-rs/releases/download/<tag>/<file>`.
 
@@ -203,3 +205,11 @@ cargo build --release --locked
 The two tools are then at `target/release/otfccdump` and
 `target/release/otfccbuild`.
 
+
+## License
+
+otfcc-rs is licensed under the [Apache License 2.0](LICENSE). It is a Rust
+port of [otfcc](https://github.com/caryll/otfcc), which is under the same
+license; [`NOTICE`](NOTICE) names the copyright holders, and
+[`THIRD-PARTY-NOTICES`](THIRD-PARTY-NOTICES) holds the notices of the code
+and data otfcc carried from other projects.

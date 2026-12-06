@@ -3,6 +3,7 @@ name = "otfcc-cli"
 version = "0.10.5"
 publish = false
 edition = "2024"
+license = "Apache-2.0"
 description = "The otfccdump and otfccbuild command-line tools"
 
 # The library (`otfcc_cli`) is what the two binaries share; the binaries

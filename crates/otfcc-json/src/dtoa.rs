@@ -1,3 +1,13 @@
+// Grisu2 float formatting, ported from emyg-dtoa as otfcc carried it.
+//
+// emyg_dtoa.c
+// Copyright (C) 2015 Doug Currie
+// based on dtoa_milo.h
+// Copyright (C) 2014 Milo Yip
+//
+// Licensed under the MIT license; the full text is in THIRD-PARTY-NOTICES
+// at the root of this repository.
+
 #[derive(Copy, Clone, Debug)]
 pub struct DiyFp {
     pub f: u64,
