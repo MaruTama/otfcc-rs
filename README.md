@@ -20,30 +20,48 @@ instead.
 
 ## Installation
 
-### Windows
+### Prebuilt binaries
 
-You can download the prebuilt binaries [here](https://github.com/caryll/otfcc/releases).
+Each [release](https://github.com/MaruTama/otfcc-rs/releases) carries
+`otfccbuild` and `otfccdump` for two platforms:
 
-### Mac
+| Platform | Archive |
+| --- | --- |
+| Linux x64 (glibc 2.34 or newer: Ubuntu 22.04, Debian 12 and later) | `otfcc-rs-<tag>-x86_64-unknown-linux-gnu.tar.gz` |
+| macOS arm64 (Apple silicon) | `otfcc-rs-<tag>-aarch64-apple-darwin.tar.gz` |
 
-If you have [Homebrew](http://brew.sh/), just run the following in your terminal.
+An archive holds the two tools and `LICENSE`, with no directory around
+them. Beside each archive is `<archive>.sha256`, one line in the form
+`sha256sum` writes. The address of a file is
+`https://github.com/MaruTama/otfcc-rs/releases/download/<tag>/<file>`.
+
+To download a release, check it and unpack it on Linux:
 
 ```bash
-brew tap caryll/tap
-brew install otfcc-mac64
+tag=v0.10.4
+archive=otfcc-rs-$tag-x86_64-unknown-linux-gnu.tar.gz
+curl -fsSLO "https://github.com/MaruTama/otfcc-rs/releases/download/$tag/$archive"
+curl -fsSLO "https://github.com/MaruTama/otfcc-rs/releases/download/$tag/$archive.sha256"
+sha256sum -c "$archive.sha256"
+tar -xzf "$archive" otfccbuild otfccdump
+./otfccdump --version
 ```
 
-Note: a full Xcode installation is required. Please refer to the instructions [here](https://stackoverflow.com/a/17980786/923437) if you see an error related to `xcode-select`.
+On macOS, use `aarch64-apple-darwin` in the name and
+`shasum -a 256 -c "$archive.sha256"` for the check.
 
-Otherwise, you may need to click the “Releases” above, and download the archives in it.
+The `.sha256` file comes from the same place as the archive, so it shows
+that the download is whole, not who made it. A build that must not change
+under you should keep the SHA-256 of the archive it was tested with in its
+own repository, and compare with that:
 
-### Arch Linux
+```bash
+echo "<sha256 you recorded>  $archive" | sha256sum -c -
+```
 
-The package `otfcc` can be found [here](https://aur.archlinux.org/packages/otfcc/).
+### Other platforms
 
-### Build from Source
-
-See below.
+Build from source; see [Building](#building).
 
 ## Usage
 
