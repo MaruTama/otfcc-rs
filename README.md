@@ -38,7 +38,7 @@ them. Beside each archive is `<archive>.sha256`, one line in the form
 To download a release, check it and unpack it on Linux:
 
 ```bash
-tag=v0.10.4
+tag=v0.10.5
 archive=otfcc-rs-$tag-x86_64-unknown-linux-gnu.tar.gz
 curl -fsSLO "https://github.com/MaruTama/otfcc-rs/releases/download/$tag/$archive"
 curl -fsSLO "https://github.com/MaruTama/otfcc-rs/releases/download/$tag/$archive.sha256"
