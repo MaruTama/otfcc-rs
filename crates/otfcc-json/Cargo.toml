@@ -1,6 +1,6 @@
 [package]
 name = "otfcc-json"
-version = "0.10.4"
+version = "0.10.5"
 publish = false
 edition = "2024"
 description = "otfcc's JSON parser, value tree and serializer"

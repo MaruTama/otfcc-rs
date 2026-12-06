@@ -3,10 +3,10 @@ name: Release binaries
 # Builds otfccbuild and otfccdump for Linux x64 and macOS arm64, and attaches
 # one archive per platform to a GitHub Release, each with a SHA-256 file:
 #
-#   otfcc-rs-v0.10.4-x86_64-unknown-linux-gnu.tar.gz
-#   otfcc-rs-v0.10.4-x86_64-unknown-linux-gnu.tar.gz.sha256
-#   otfcc-rs-v0.10.4-aarch64-apple-darwin.tar.gz
-#   otfcc-rs-v0.10.4-aarch64-apple-darwin.tar.gz.sha256
+#   otfcc-rs-v0.10.5-x86_64-unknown-linux-gnu.tar.gz
+#   otfcc-rs-v0.10.5-x86_64-unknown-linux-gnu.tar.gz.sha256
+#   otfcc-rs-v0.10.5-aarch64-apple-darwin.tar.gz
+#   otfcc-rs-v0.10.5-aarch64-apple-darwin.tar.gz.sha256
 #
 # The name is otfcc-rs-<tag>-<Rust target>.tar.gz, so a user builds the URL
 # from the tag and the platform alone. An archive holds otfccbuild, otfccdump

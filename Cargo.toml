@@ -13,7 +13,7 @@ default-members = [".", "crates/otfcc-cli"]
 name = "otfcc_rust"
 # Kept equal to src/version.rs, which is what the binaries and the `name`
 # table print.
-version = "0.10.4"
+version = "0.10.5"
 publish = false
 edition = "2024"
 

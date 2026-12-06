@@ -5,7 +5,7 @@
 
 pub const MAIN_VER: i32 = 0;
 pub const SECONDARY_VER: i32 = 10;
-pub const PATCH_VER: i32 = 4;
+pub const PATCH_VER: i32 = 5;
 
 #[cfg(test)]
 mod tests {

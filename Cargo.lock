@@ -397,11 +397,11 @@ checksum = "d6790f58c7ff633d8771f42965289203411a5e5c68388703c06e14f24770b41e"
 
 [[package]]
 name = "otfcc-binary"
-version = "0.10.4"
+version = "0.10.5"
 
 [[package]]
 name = "otfcc-cli"
-version = "0.10.4"
+version = "0.10.5"
 dependencies = [
  "otfcc-binary",
  "otfcc-json",
@@ -414,14 +414,14 @@ dependencies = [
 
 [[package]]
 name = "otfcc-json"
-version = "0.10.4"
+version = "0.10.5"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "otfcc_rust"
-version = "0.10.4"
+version = "0.10.5"
 dependencies = [
  "base64",
  "bitflags",

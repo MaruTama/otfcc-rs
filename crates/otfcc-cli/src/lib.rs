@@ -16,7 +16,7 @@ use otfcc_rust::version::{MAIN_VER, PATCH_VER, SECONDARY_VER};
 pub const EXIT_FAILURE: i32 = 1;
 
 /// Prints the `--version` line, e.g. "This is Polymorphic otfccdump,
-/// version 0.10.4."
+/// version 0.10.5."
 pub fn print_version_info(program: &str) {
     println!("This is Polymorphic {program}, version {MAIN_VER}.{SECONDARY_VER}.{PATCH_VER}.");
 }
