@@ -16,6 +16,7 @@ name = "otfcc_rust"
 version = "0.10.5"
 publish = false
 edition = "2024"
+license = "Apache-2.0"
 
 # Standard cargo layout: the library is src/lib.rs (the command-line tools
 # live in crates/otfcc-cli). `staticlib`/`cdylib` mirror what the C build produces (premake5.lua builds

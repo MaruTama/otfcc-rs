@@ -1,0 +1,8 @@
+otfcc-rs
+Copyright 2026 the otfcc-rs contributors
+
+This product is a Rust port of otfcc (https://github.com/caryll/otfcc).
+Copyright 2016-2020 Belleve Invis and the otfcc contributors
+
+Parts of it descend from other projects that otfcc carried. Their notices
+are in THIRD-PARTY-NOTICES.

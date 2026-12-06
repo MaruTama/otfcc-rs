@@ -30,8 +30,11 @@ Each [release](https://github.com/MaruTama/otfcc-rs/releases) carries
 | Linux x64 (glibc 2.34 or newer: Ubuntu 22.04, Debian 12 and later) | `otfcc-rs-<tag>-x86_64-unknown-linux-gnu.tar.gz` |
 | macOS arm64 (Apple silicon) | `otfcc-rs-<tag>-aarch64-apple-darwin.tar.gz` |
 
-An archive holds the two tools and `LICENSE`, with no directory around
-them. Beside each archive is `<archive>.sha256`, one line in the form
+An archive holds the two tools with no directory around them, and three
+text files: `LICENSE` (Apache License 2.0, the license of otfcc-rs),
+`NOTICE`, and `THIRD-PARTY-LICENSES.txt`, the licenses of the code the
+tools are built from. Keep the three with the tools when you pass the
+binaries on. Beside each archive is `<archive>.sha256`, one line in the form
 `sha256sum` writes. The address of a file is
 `https://github.com/MaruTama/otfcc-rs/releases/download/<tag>/<file>`.
 
@@ -203,3 +206,11 @@ cargo build --release --locked
 The two tools are then at `target/release/otfccdump` and
 `target/release/otfccbuild`.
 
+
+## License
+
+otfcc-rs is licensed under the [Apache License 2.0](LICENSE). It is a Rust
+port of [otfcc](https://github.com/caryll/otfcc), which is under the same
+license; [`NOTICE`](NOTICE) names the copyright holders, and
+[`THIRD-PARTY-NOTICES`](THIRD-PARTY-NOTICES) holds the notices of the code
+and data otfcc carried from other projects.

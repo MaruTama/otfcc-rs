@@ -3,6 +3,7 @@ name = "otfcc-binary"
 version = "0.10.5"
 publish = false
 edition = "2024"
+license = "Apache-2.0"
 description = "otfcc's binary I/O: bounds-checked reading, a byte buffer, and the offset-graph packer"
 
 [lints]
