@@ -156,7 +156,7 @@ as regression pins even though none of them still reproduce:
 - ~~`table/cff.rs`'s `build_outline` allocated a fresh 0x10000-entry
   `Vec<CffValue>` charstring-interpreter operand stack on *every glyph*
   instead of once for the whole font~~ — **fixed**: found while verifying
-  an unrelated PR ([#260](https://github.com/MaruTama/otfcc-rs/pull/260)) —
+  an unrelated PR ([#260](https://github.com/u21d4e/otfcc-rs/pull/260)) —
   its `otf_parse` fuzz job hung for 30+ seconds and exceeded the 2GB
   fuzzer memory limit on a mutated CID-keyed CFF table (`CharStrings`
   count pushed to 65535, the corpus's max `u16`). Confirmed unrelated to

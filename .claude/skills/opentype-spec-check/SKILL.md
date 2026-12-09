@@ -248,7 +248,7 @@ This list is kept by hand and does not say which of them are still open.
 For that, ask GitHub:
 
 ```bash
-gh api -X GET repos/MaruTama/otfcc-rs/issues -f state=open -f per_page=100 --jq '.[] | select(.pull_request | not) | "\(.number) \(.title)"'
+gh api -X GET repos/u21d4e/otfcc-rs/issues -f state=open -f per_page=100 --jq '.[] | select(.pull_request | not) | "\(.number) \(.title)"'
 ```
 
 Checked at single points only, not through the whole document:

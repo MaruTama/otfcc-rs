@@ -2,7 +2,7 @@
 
 This file documents the Rust port of otfcc, produced by transpiling the C
 sources with [c2rust](https://c2rust.com/) and tracked in
-[issue #2](https://github.com/MaruTama/otfcc/issues/2). The crate itself
+[issue #2](https://github.com/u21d4e/otfcc-rs/issues/2). The crate itself
 lives at the repository root (`Cargo.toml`, `src/`, ...) — it used to be
 nested one level down, under a `rust/` subdirectory, back when the C
 implementation still lived side by side with it at the repo root; that
@@ -18,7 +18,7 @@ below) — so unlike a typical generated-code directory, it's checked into
 the repo and hand-edited directly. Only `target/` (the actual compiled
 binaries) is gitignored.
 
-The C-side fix for [issue #1](https://github.com/MaruTama/otfcc/issues/1)
+The C-side fix for [issue #1](https://github.com/u21d4e/otfcc-rs/issues/1)
 (large `gsub_alternate` corruption) landed separately and is carried into the
 committed Rust source, since it was part of the C sources at transpile time.
 
@@ -2093,7 +2093,7 @@ than any new caution invented for this plan.
 - **`table/cff.rs`'s `build_outline` no longer allocates a fresh
   0x10000-entry `Vec<CffValue>` charstring-interpreter operand stack for
   every single glyph.** Found while verifying an unrelated PR
-  ([#260](https://github.com/MaruTama/otfcc-rs/pull/260), `table/fvar.rs`'s
+  ([#260](https://github.com/u21d4e/otfcc-rs/pull/260), `table/fvar.rs`'s
   `FontReader` migration): that PR's `otf_parse` fuzz job hung for 30+
   seconds and exceeded the fuzzer's 2GB memory limit on a mutated CID-keyed
   CFF table whose `CharStrings` count had been pushed to 65535 (the
