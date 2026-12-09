@@ -41,6 +41,12 @@ else
   echo "FAIL  no $python: see Launch in SKILL.md"
   failed=1
 fi
+if [ -x "${FONTBAKERY:-$root/target/fontbakery-venv/bin/fontbakery}" ] || command -v fontbakery >/dev/null; then
+  echo "ok    fontbakery"
+else
+  echo "FAIL  no fontbakery: see Launch in SKILL.md"
+  failed=1
+fi
 count=$(find "$root/target/corpus" -maxdepth 1 -type f 2>/dev/null | wc -l | tr -d ' ')
 wanted=$(grep -c '^@' "$root/scripts/corpus.txt")
 if [ "$count" -ge "$wanted" ]; then

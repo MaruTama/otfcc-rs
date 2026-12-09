@@ -38,6 +38,10 @@ scripts/fetch-corpus.sh
 python3 -m venv target/verify-venv && target/verify-venv/bin/pip install -q fonttools==4.68.0 uharfbuzz==0.57.0 opentype-sanitizer==9.2.0 freetype-py
 ```
 
+```bash
+python3 -m venv target/fontbakery-venv && target/fontbakery-venv/bin/pip install -q fontbakery==1.1.0
+```
+
 - The first leaves `target/release/otfccdump` and `target/release/otfccbuild`.
 - The second downloads the 25 fonts of `scripts/corpus.txt` into
   `target/corpus` (needs `npm`; about half a minute, nothing on a second
@@ -47,6 +51,9 @@ python3 -m venv target/verify-venv && target/verify-venv/bin/pip install -q font
   `opentype-sanitizer`, `freetype` of `freetype-py`. The three pinned
   versions are the ones CI installs (`.github/workflows/rust.yml`); keep
   them the same, so that a finding here is a finding there.
+- The fourth is Font Bakery, also for question 2 and also pinned as in CI.
+  It asks for a newer fontTools than the third pins, hence its own
+  environment; `spec-check.py` finds it there and skips its check without it.
 
 Rebuild after every edit. A stale binary answers for the old code, and
 nothing in its output says so.
@@ -115,8 +122,9 @@ target/verify-venv/bin/python -B scripts/spec-check.py --known scripts/spec-chec
 It dumps and rebuilds each font and checks the rebuilt one: the OpenType
 Sanitizer accepts it, fontTools reads every table, the same code points
 map to the same glyphs, every glyph draws the same outline with the same
-advance and origin, HarfBuzz shapes random strings the same, and stored
-boxes match the points. One line per finding; exit status 1 for a finding
+advance and origin, HarfBuzz shapes random strings the same, stored
+boxes match the points, and Font Bakery's OpenType profile warns on
+nothing it passed in the source font. One line per finding; exit status 1 for a finding
 that `--known` does not list.
 
 For one glyph, print how each engine reads it, and compare two fonts with

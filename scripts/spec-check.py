@@ -17,6 +17,10 @@ tools that do not share otfcc's code:
   roundtrip/shaping   HarfBuzz shapes random strings to the same glyphs at
                       the same positions (skipped without `uharfbuzz`)
   derived/bbox        a TrueType glyph's stored box is the box of its points
+  conformance/fontbakery
+                      Font Bakery's OpenType profile warns or fails on
+                      nothing the source font passed (skipped when the
+                      `fontbakery` command is not found)
 
 `tests/golden` pins what otfcc wrote the day a checksum was taken, bugs
 included. These checks ask a different question: is the output right? They
@@ -25,13 +29,18 @@ decides the answer: a font whose own boxes are wrong keeps its origins, and
 that is correct.
 
 Needs `fonttools`; `uharfbuzz` and `opentype-sanitizer` add their checks.
+Font Bakery asks for a newer fontTools than the one pinned here, so it is
+run as a command and lives in an environment of its own: it is looked for
+in $FONTBAKERY, then on PATH, then in target/fontbakery-venv.
 Prints one line per finding and exits 1 when there is one that `--known`
 does not list, or when a listed one is no longer found.
 """
 import argparse
 import copy
+import json
 import os
 import random
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -47,6 +56,17 @@ try:
     import ots
 except ImportError:
     ots = None
+
+_LOCAL_FONTBAKERY = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "target", "fontbakery-venv", "bin", "fontbakery"
+)
+FONTBAKERY = (
+    os.environ.get("FONTBAKERY")
+    or shutil.which("fontbakery")
+    or (_LOCAL_FONTBAKERY if os.path.exists(_LOCAL_FONTBAKERY) else None)
+)
+# Font Bakery's statuses that say something is wrong, mildest first.
+FONTBAKERY_LEVELS = ("WARN", "FAIL", "FATAL", "ERROR")
 
 # A font of 65,535 glyphs is checked on a spread of this many.
 MAX_GLYPHS = 4000
@@ -243,6 +263,61 @@ def check_bbox(_source, rebuilt, _paths):
     return []
 
 
+def fontbakery_report(path, work):
+    """What Font Bakery's OpenType profile says is wrong with the font at
+    `path`: {(check id, message code): level, as an index into
+    FONTBAKERY_LEVELS}, keeping the worst level of each pair."""
+    report = os.path.join(work, "fontbakery.json")
+    # The exit status says whether a check failed, which the report says
+    # better; a run that wrote no report raises below.
+    subprocess.run(
+        [FONTBAKERY, "check-opentype", "--skip-network", "-n", "-q", "-l", "WARN", "--json", report, path],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    with open(report, encoding="utf-8") as text:
+        sections = json.load(text)["sections"]
+    os.remove(report)
+    wrong = {}
+    for section in sections:
+        for check in section["checks"]:
+            # "<FontBakeryCheck:opentype/dsig>" -> "opentype/dsig"
+            check_id = check["key"][1].split(":", 1)[1].rstrip(">")
+            for log in check["logs"]:
+                if log["status"] not in FONTBAKERY_LEVELS:
+                    continue
+                message = log["message"]
+                code = message.get("code") if isinstance(message, dict) else None
+                level = FONTBAKERY_LEVELS.index(log["status"])
+                key = (check_id, code or "")
+                wrong[key] = max(level, wrong.get(key, level))
+    return wrong
+
+
+def check_fontbakery(source, rebuilt, _paths):
+    """The source decides here too: a font that came with a mismatched
+    version string keeps it. A finding is a complaint the source did not
+    draw, or drew at a milder level."""
+    if FONTBAKERY is None:
+        return None
+    work = os.path.dirname(rebuilt["path"])
+    before = fontbakery_report(source["path"], work)
+    # Font Bakery takes a font by its extension, and some checks read the
+    # file name, so the rebuilt font goes in under the source's name.
+    renamed = os.path.join(work, "fontbakery", os.path.basename(source["path"]))
+    os.makedirs(os.path.dirname(renamed), exist_ok=True)
+    shutil.copyfile(rebuilt["path"], renamed)
+    try:
+        after = fontbakery_report(renamed, work)
+    finally:
+        os.remove(renamed)
+    found = []
+    for (check_id, code), level in sorted(after.items()):
+        if level > before.get((check_id, code), -1):
+            found.append(f"{FONTBAKERY_LEVELS[level]} {check_id}" + (f" ({code})" if code else ""))
+    return found
+
+
 CHECKS = [
     ("structure/ots", check_ots),
     ("structure/parse", check_parse),
@@ -252,6 +327,7 @@ CHECKS = [
     ("roundtrip/origin", check_origin),
     ("roundtrip/shaping", check_shaping),
     ("derived/bbox", check_bbox),
+    ("conformance/fontbakery", check_fontbakery),
 ]
 
 
