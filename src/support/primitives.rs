@@ -90,17 +90,6 @@ fn clamp(value: i64) -> F16Dot16 {
         i64::from(F16DOT16_INFINITY),
     ) as F16Dot16
 }
-pub fn f1616_add(a: F16Dot16, b: F16Dot16) -> F16Dot16 {
-    a + b
-}
-pub fn f1616_minus(a: F16Dot16, b: F16Dot16) -> F16Dot16 {
-    a - b
-}
-pub fn f1616_multiply(a: F16Dot16, b: F16Dot16) -> F16Dot16 {
-    let tmp: i64 = i64::from(a) * i64::from(b) + i64::from(F16DOT16_K);
-    let product: F16Dot16 = clamp(tmp >> F16DOT16_PRECISION);
-    product
-}
 #[inline]
 fn divide(mut a: i64, b: i32) -> F16Dot16 {
     if b == 0 {
@@ -120,9 +109,6 @@ fn divide(mut a: i64, b: i32) -> F16Dot16 {
 pub fn f1616_muldiv(a: F16Dot16, b: F16Dot16, c: F16Dot16) -> F16Dot16 {
     let tmp: i64 = i64::from(a) * i64::from(b) + i64::from(F16DOT16_K);
     divide(tmp, c)
-}
-pub fn f1616_divide(a: F16Dot16, b: F16Dot16) -> F16Dot16 {
-    divide(i64::from(a) << F16DOT16_PRECISION, b)
 }
 
 /// `bytes` up to its first NUL, or all of it if it has none: how glyph
