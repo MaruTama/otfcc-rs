@@ -1,4 +1,4 @@
-pub mod unconsolidate;
+pub(crate) mod unconsolidate;
 
 use crate::support::options::Options;
 

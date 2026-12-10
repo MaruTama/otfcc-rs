@@ -1,4 +1,4 @@
-pub mod stat;
+pub(crate) mod stat;
 
 use crate::support::error::BuildError;
 use crate::support::options::Options;
@@ -18,7 +18,6 @@ pub fn serialize_to_otf(font: &mut Font, options: &Options) -> Result<Buffer, Bu
         } else {
             crate::tag::SFNT_VERSION_TRUE_TYPE as i32
         }) as u32,
-        options,
     );
     let built = BUILD_ORDER
         .iter()

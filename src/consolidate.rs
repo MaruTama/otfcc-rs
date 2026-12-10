@@ -4,11 +4,11 @@
 //! and then consolidates each table in `CONSOLIDATE_ORDER`; the per-table
 //! work lives in one submodule per table (`otl` holds the lookups' and
 //! GDEF's, one file per lookup kind).
-pub mod cmap;
-pub mod colr;
-pub mod glyf;
-pub mod otl;
-pub mod tsi;
+pub(crate) mod cmap;
+pub(crate) mod colr;
+pub(crate) mod glyf;
+pub(crate) mod otl;
+pub(crate) mod tsi;
 
 use crate::font::model::Font;
 use crate::font::table_registry::CONSOLIDATE_ORDER;

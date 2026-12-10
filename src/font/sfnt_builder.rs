@@ -1,29 +1,23 @@
 use crate::logger::ByteStr;
 use crate::support::fmt::Byte;
-use crate::support::options::Options;
 use otfcc_binary::Buffer;
 #[derive(Debug)]
 pub struct SfntTableEntry {
-    pub tag: i32,
     pub length: u32,
     pub checksum: u32,
     pub buffer: Buffer,
 }
 #[derive(Debug)]
-pub struct SfntBuilder<'a> {
-    pub count: u32,
+pub struct SfntBuilder {
     pub header: u32,
     pub tables: std::collections::BTreeMap<i32, SfntTableEntry>,
-    pub options: &'a Options,
 }
 
-impl<'a> SfntBuilder<'a> {
-    pub fn new(header: u32, options: &'a Options) -> Self {
+impl SfntBuilder {
+    pub fn new(header: u32) -> Self {
         SfntBuilder {
-            count: 0,
             header,
             tables: std::collections::BTreeMap::new(),
-            options,
         }
     }
 }
@@ -40,12 +34,11 @@ fn buf_checksum_bytes(data: &[u8]) -> u32 {
         ))
     })
 }
-fn create_segment(tag: u32, mut buffer: Buffer) -> SfntTableEntry {
+fn create_segment(mut buffer: Buffer) -> SfntTableEntry {
     let length = buffer.len() as u32;
     buffer.long_align();
     let sum = buf_checksum_bytes(&buffer.data);
     SfntTableEntry {
-        tag: tag as i32,
         length,
         checksum: sum,
         buffer,
@@ -64,7 +57,7 @@ pub fn sfnt_builder_push_table(builder: &mut SfntBuilder, tag: u32, buffer: Opti
         // `Buffer::from_raw(buffer)` + implicit drop.
         return;
     }
-    let entry = create_segment(tag, buffer);
+    let entry = create_segment(buffer);
     builder.tables.insert(tag as i32, entry);
     tracing::debug!(
         "OpenType table {}{}{}{} successfully built.\n",
