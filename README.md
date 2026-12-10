@@ -1,12 +1,12 @@
-<p align="center"><img src="https://raw.githubusercontent.com/caryll/design/master/caryll-logo-libs-githubreadme.png" width=200></p><h1 align="center">otfcc-rs</h1><p align="center"><a target="_blank" href="https://github.com/MaruTama/otfcc-rs/actions/workflows/rust.yml"><img src="https://github.com/MaruTama/otfcc-rs/actions/workflows/rust.yml/badge.svg" alt=""></a> <a href="https://github.com/MaruTama/otfcc-rs/releases/latest"><img src="https://img.shields.io/github/v/release/MaruTama/otfcc-rs" alt="Latest release"></a></p>
+<p align="center"><img src="https://raw.githubusercontent.com/caryll/design/master/caryll-logo-libs-githubreadme.png" width=200></p><h1 align="center">otfcc-rs</h1><p align="center"><a target="_blank" href="https://github.com/u21d4e/otfcc-rs/actions/workflows/rust.yml"><img src="https://github.com/u21d4e/otfcc-rs/actions/workflows/rust.yml/badge.svg" alt=""></a> <a href="https://github.com/u21d4e/otfcc-rs/releases/latest"><img src="https://img.shields.io/github/v/release/u21d4e/otfcc-rs" alt="Latest release"></a></p>
 
 `otfcc-rs` is a fork of [otfcc](https://github.com/caryll/otfcc), a library and
 utility for parsing and writing OpenType font files, migrated from C to Rust.
 The original C implementation has been fully retired;
 [`RUST_MIGRATION.md`](RUST_MIGRATION.md) has the migration's design decisions
 and history. Prebuilt binaries are on this repository's
-[releases](https://github.com/MaruTama/otfcc-rs/releases) page, and the
-[latest one](https://github.com/MaruTama/otfcc-rs/releases/latest) is the
+[releases](https://github.com/u21d4e/otfcc-rs/releases) page, and the
+[latest one](https://github.com/u21d4e/otfcc-rs/releases/latest) is the
 one to take; see [Installation](#installation).
 
 ## Key features
@@ -21,7 +21,7 @@ one to take; see [Installation](#installation).
 
 ### Prebuilt binaries
 
-Each [release](https://github.com/MaruTama/otfcc-rs/releases) carries
+Each [release](https://github.com/u21d4e/otfcc-rs/releases) carries
 `otfccbuild` and `otfccdump` for two platforms:
 
 | Platform | Archive |
@@ -35,15 +35,15 @@ text files: `LICENSE` (Apache License 2.0, the license of otfcc-rs),
 tools are built from. Keep the three with the tools when you pass the
 binaries on. Beside each archive is `<archive>.sha256`, one line in the form
 `sha256sum` writes. The address of a file is
-`https://github.com/MaruTama/otfcc-rs/releases/download/<tag>/<file>`.
+`https://github.com/u21d4e/otfcc-rs/releases/download/<tag>/<file>`.
 
 To download a release, check it and unpack it on Linux:
 
 ```bash
 tag=v0.10.5
 archive=otfcc-rs-$tag-x86_64-unknown-linux-gnu.tar.gz
-curl -fsSLO "https://github.com/MaruTama/otfcc-rs/releases/download/$tag/$archive"
-curl -fsSLO "https://github.com/MaruTama/otfcc-rs/releases/download/$tag/$archive.sha256"
+curl -fsSLO "https://github.com/u21d4e/otfcc-rs/releases/download/$tag/$archive"
+curl -fsSLO "https://github.com/u21d4e/otfcc-rs/releases/download/$tag/$archive.sha256"
 sha256sum -c "$archive.sha256"
 tar -xzf "$archive" otfccbuild otfccdump
 ./otfccdump --version
