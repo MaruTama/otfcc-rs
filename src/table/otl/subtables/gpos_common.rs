@@ -8,7 +8,6 @@ use otfcc_binary::FontReader;
 
 use crate::support::primitives::Pos;
 use crate::table::otl::{Anchor, PositionValue};
-use otfcc_binary::Buffer;
 use otfcc_binary::bk::block::{BkBlock, BkCellType, bk_int, bk_new_block, bk_push};
 use otfcc_json::BuiltValue;
 /// An anchor that is not there (an offset of 0 in the font, `null` in JSON).
@@ -221,21 +220,6 @@ pub fn required_position_format(v: PositionValue) -> u8 {
         format |= FORMAT_DHEIGHT;
     }
     format as u8
-}
-/// Writes the fields of `v` that `format` selects, in ValueRecord order.
-pub fn write_gpos_value(buf: &mut Buffer, v: PositionValue, format: u16) {
-    if format & FORMAT_DX != 0 {
-        buf.write_i16be(v.dx as i16);
-    }
-    if format & FORMAT_DY != 0 {
-        buf.write_i16be(v.dy as i16);
-    }
-    if format & FORMAT_DWIDTH != 0 {
-        buf.write_i16be(v.d_width as i16);
-    }
-    if format & FORMAT_DHEIGHT != 0 {
-        buf.write_i16be(v.d_height as i16);
-    }
 }
 /// Lays out the fields of `v` that `format` selects as a block of 16-bit
 /// cells, in ValueRecord order.

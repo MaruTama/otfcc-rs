@@ -121,6 +121,10 @@ pub struct CffTable {
     /// vector, delta-encoded as stored.
     pub base_font_name: Vec<u8>,
     pub base_font_blend: Vec<f64>,
+    #[expect(
+        clippy::vec_box,
+        reason = "unboxing changes every reader and writer of the Font DICTs"
+    )]
     pub fd_array: Vec<Box<CffTable>>,
 }
 // Reading and writing use different types: reading produces an owned pair,
@@ -163,8 +167,6 @@ pub struct OutlineBuilderContext<'a> {
     pub j_point: ShapeId,
     pub default_width_x: f64,
     pub nominal_width_x: f64,
-    pub defined_h_stems: u8,
-    pub defined_v_stems: u8,
     pub defined_hint_masks: u8,
     pub defined_contour_masks: u8,
     pub randx: u64,

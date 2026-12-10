@@ -1,6 +1,4 @@
 use crate::support::primitives::{Pos, ShapeId};
-
-use crate::vf::vv::VV;
 #[derive(Copy, Clone, PartialEq, PartialOrd, Debug)]
 pub struct VqAxisSpan {
     pub start: Pos,
@@ -15,6 +13,7 @@ pub struct VqRegion {
     pub dimensions: ShapeId,
     pub spans: Vec<VqAxisSpan>,
 }
+#[cfg(test)]
 pub fn vq_create_region(dimensions: ShapeId) -> Box<VqRegion> {
     Box::new(VqRegion {
         dimensions,
@@ -44,36 +43,4 @@ pub fn vq_axis_span_is_one(s: &VqAxisSpan) -> bool {
     let p: Pos = s.peak;
     let z: Pos = s.end;
     a > p || p > z || a < 0.0 && z > 0.0 && p != 0.0 || p == 0.0
-}
-#[inline]
-fn weight_axis_region(as_0: &VqAxisSpan, x: Pos) -> Pos {
-    let a: Pos = as_0.start;
-    let p: Pos = as_0.peak;
-    let z: Pos = as_0.end;
-    if a > p || p > z || a < 0.0 && z > 0.0 && p != 0.0 || p == 0.0 {
-        Pos::from(1)
-    } else if x < a || x > z {
-        0.0
-    } else if x == p {
-        Pos::from(1)
-    } else if x < p {
-        (x - a) / (p - a)
-    } else {
-        (z - x) / (z - p)
-    }
-}
-pub fn vq_region_get_weight(r: &VqRegion, v: &VV) -> Pos {
-    let coords: &Vec<Pos> = v;
-    let mut w: Pos = Pos::from(1);
-    if !coords.is_empty() {
-        for (span, &coord) in r
-            .spans
-            .iter()
-            .zip(coords.iter())
-            .take(r.dimensions as usize)
-        {
-            w *= weight_axis_region(span, coord);
-        }
-    }
-    w
 }

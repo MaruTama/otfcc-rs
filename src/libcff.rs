@@ -61,23 +61,13 @@ pub const OP_CID_FONT_VERSION: CffDictOperator = CffDictOperator(3103);
 
 pub const OP_ROS: CffDictOperator = CffDictOperator(3102);
 
-pub const OP_MAXSTACK: CffDictOperator = CffDictOperator(25);
-
-pub const OP_VSTORE: CffDictOperator = CffDictOperator(24);
-
 pub const OP_BASE_FONT_BLEND: CffDictOperator = CffDictOperator(3095);
 
-pub const OP_BLEND: CffDictOperator = CffDictOperator(23);
-
 pub const OP_BASE_FONT_NAME: CffDictOperator = CffDictOperator(3094);
-
-pub const OP_VSINDEX: CffDictOperator = CffDictOperator(22);
 
 pub const OP_POST_SCRIPT: CffDictOperator = CffDictOperator(3093);
 
 pub const OP_NOMINAL_WIDTH_X: CffDictOperator = CffDictOperator(21);
-
-pub const OP_SYNTHEIC_BASE: CffDictOperator = CffDictOperator(3092);
 
 pub const OP_DEFAULT_WIDTH_X: CffDictOperator = CffDictOperator(20);
 
@@ -92,8 +82,6 @@ pub const OP_PRIVATE: CffDictOperator = CffDictOperator(18);
 pub const OP_LANGUAGE_GROUP: CffDictOperator = CffDictOperator(3089);
 
 pub const OP_CHAR_STRINGS: CffDictOperator = CffDictOperator(17);
-
-pub const OP_ENCODING: CffDictOperator = CffDictOperator(16);
 
 pub const OP_CHARSET: CffDictOperator = CffDictOperator(15);
 
@@ -126,8 +114,6 @@ pub const OP_FAMILY_BLUES: CffDictOperator = CffDictOperator(8);
 pub const OP_FONT_MATRIX: CffDictOperator = CffDictOperator(3079);
 
 pub const OP_OTHER_BLUES: CffDictOperator = CffDictOperator(7);
-
-pub const OP_CHARSTRING_TYPE: CffDictOperator = CffDictOperator(3078);
 
 pub const OP_BLUE_VALUES: CffDictOperator = CffDictOperator(6);
 
@@ -225,11 +211,7 @@ pub const OP_DROP: CffCharstringOperator = CffCharstringOperator(3090);
 
 pub const OP_HSTEMHM: CffCharstringOperator = CffCharstringOperator(18);
 
-pub const OP_CFF2BLEND: CffCharstringOperator = CffCharstringOperator(16);
-
 pub const OP_EQ: CffCharstringOperator = CffCharstringOperator(3087);
-
-pub const OP_CFF2VSIDX: CffCharstringOperator = CffCharstringOperator(15);
 
 pub const OP_NEG: CffCharstringOperator = CffCharstringOperator(3086);
 
@@ -281,9 +263,7 @@ pub const OP_HSTEM: CffCharstringOperator = CffCharstringOperator(1);
 /// wraps an index into that array cannot drift from the array itself.
 pub const TYPE2_TRANSIENT_ARRAY: usize = 32;
 pub const TYPE2_MAX_SUBRS: u32 = 65300;
-pub const TYPE2_CHARSTRING_LEN: u32 = 65535;
 pub const TYPE2_SUBR_NESTING: u32 = 10;
-pub const TYPE2_STEM_HINTS: u32 = 96;
 pub const TYPE2_ARGUMENT_STACK: u32 = 48;
 
 #[derive(Copy, Clone, Debug)]
@@ -292,29 +272,6 @@ pub struct CffHeader {
     pub minor: u8,
     pub hdr_size: u8,
     pub off_size: u8,
-}
-
-#[derive(Copy, Clone, Debug)]
-pub struct CffEncodingRangeFormat1 {
-    pub first: u8,
-    pub nleft: u8,
-}
-
-#[derive(Copy, Clone, Debug)]
-pub struct CffEncodingSupplement {
-    pub code: u8,
-    pub glyph: u16,
-}
-
-/// A CFF encoding in one of its formats, with its supplements.
-#[derive(Clone, Debug)]
-pub enum CffEncoding {
-    Standard,
-    Expert,
-    Format0(Vec<u8>),
-    Format1(Vec<CffEncodingRangeFormat1>),
-    FormatSupplement(Vec<CffEncodingSupplement>),
-    Unspecified,
 }
 
 // The Type 2 CharString interpreter's operand stack, allocated once per font
@@ -344,7 +301,6 @@ pub struct CffFile {
     pub top_dict: CffIndex,
     pub string: CffIndex,
     pub global_subr: CffIndex,
-    pub encodings: CffEncoding,
     pub charsets: CffCharset,
     pub fdselect: CffFdSelect,
     pub char_strings: CffIndex,

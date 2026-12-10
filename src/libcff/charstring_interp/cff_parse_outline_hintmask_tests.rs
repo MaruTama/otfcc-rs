@@ -1,13 +1,11 @@
 use super::*;
 use crate::libcff::TYPE2_TRANSIENT_ARRAY;
-use crate::libcff::index::CffIndexCountType;
 
 use crate::table::cff::OutlineBuilderContext;
 use crate::table::glyf::new_glyf_glyph;
 
 fn empty_cff_index() -> CffIndex {
     CffIndex {
-        count_type: CffIndexCountType::U16,
         count: 0,
         off_size: 0,
         offset: Vec::new(),
@@ -48,8 +46,6 @@ fn hintmask_past_the_charstring_end_stops_cleanly_instead_of_reading_oob() {
         j_point: 0,
         default_width_x: 0.0,
         nominal_width_x: 0.0,
-        defined_h_stems: 0,
-        defined_v_stems: 0,
         defined_hint_masks: 0,
         defined_contour_masks: 0,
         randx: 0,
@@ -103,8 +99,6 @@ fn chained_hstem_operators_past_255_do_not_wrap_the_hint_count() {
         j_point: 0,
         default_width_x: 0.0,
         nominal_width_x: 0.0,
-        defined_h_stems: 0,
-        defined_v_stems: 0,
         defined_hint_masks: 0,
         defined_contour_masks: 0,
         randx: 0,
@@ -146,8 +140,6 @@ fn stems_implied_by_a_hintmask_are_vertical() {
         j_point: 0,
         default_width_x: 0.0,
         nominal_width_x: 0.0,
-        defined_h_stems: 0,
-        defined_v_stems: 0,
         defined_hint_masks: 0,
         defined_contour_masks: 0,
         randx: 0,

@@ -63,9 +63,6 @@ impl CffCharstringInstruction {
             }
         }
     }
-    pub fn set_d(&mut self, v: f64) {
-        self.arg = CffCharstringArgument::D(v);
-    }
     pub fn set_i(&mut self, v: i32) {
         self.arg = CffCharstringArgument::I(v);
     }

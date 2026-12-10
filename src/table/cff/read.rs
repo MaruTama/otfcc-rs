@@ -6,7 +6,7 @@ use crate::font::sfnt::Packet;
 use crate::libcff::CffDictOperator;
 use crate::libcff::charset::CffCharset;
 use crate::libcff::fdselect::CffFdSelect;
-use crate::libcff::index::{CffIndex, CffIndexCountType};
+use crate::libcff::index::CffIndex;
 use crate::libcff::value::CffValue;
 use crate::libcff::{
     CffFile, CffStack, OP_BLUE_FUZZ, OP_BLUE_SCALE, OP_BLUE_SHIFT, OP_BLUE_VALUES, OP_CID_COUNT,
@@ -422,7 +422,6 @@ fn build_outline(
     glyphs[i as usize] = Some(g_owner);
     let seed_val: u64 = *seed;
     let mut local_subrs: CffIndex = CffIndex {
-        count_type: CffIndexCountType::U16,
         count: 0,
         off_size: 0,
         offset: Vec::new(),
@@ -436,8 +435,6 @@ fn build_outline(
         j_point: 0 as ShapeId,
         default_width_x: 0.0,
         nominal_width_x: 0.0,
-        defined_h_stems: 0,
-        defined_v_stems: 0,
         defined_hint_masks: 0,
         defined_contour_masks: 0,
         randx: 0,

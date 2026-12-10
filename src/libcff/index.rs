@@ -3,30 +3,19 @@ use crate::support::primitives::Arity;
 use otfcc_binary::Buffer;
 use otfcc_binary::FontReader;
 
-#[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
-#[repr(u32)]
-pub enum CffIndexCountType {
-    #[default]
-    U16 = 0,
-    U32 = 1,
-}
 /// An empty INDEX is the default, so `CffFile` can start with every field valid.
 #[derive(Debug, Default)]
 pub struct CffIndex {
-    pub count_type: CffIndexCountType,
     pub count: Arity,
     pub off_size: u8,
     pub offset: Vec<u32>,
     pub data: Vec<u8>,
 }
 /// The INDEX's size in bytes: its count, and unless it is empty, its
-/// offSize, offsets and data. An empty INDEX is only its count (5176 §5),
-/// 2 bytes in CFF and 4 in CFF2.
+/// offSize, offsets and data. An empty INDEX is only its 2-byte count
+/// (5176 §5).
 pub(crate) fn get_index_length(i: &CffIndex) -> u32 {
-    let count_len: u32 = match i.count_type {
-        CffIndexCountType::U16 => 2,
-        CffIndexCountType::U32 => 4,
-    };
+    let count_len: u32 = 2;
     if i.count != 0 {
         // Read from the font, so the arithmetic wraps rather than panics on
         // a corrupt offset.
@@ -42,7 +31,6 @@ pub(crate) fn get_index_length(i: &CffIndex) -> u32 {
 pub(crate) fn empty_index(i: &mut CffIndex) {
     i.offset = Vec::new();
     i.data = Vec::new();
-    i.count_type = CffIndexCountType::U16;
     i.count = 0 as Arity;
     i.off_size = 0;
 }
@@ -118,7 +106,6 @@ pub(crate) fn new_index_by_callback(
         offset.push(data.len() as u32 + 1);
     }
     CffIndex {
-        count_type: CffIndexCountType::U16,
         count,
         off_size: 4,
         offset,

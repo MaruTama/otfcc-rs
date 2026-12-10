@@ -1,13 +1,8 @@
 //! Named constants for the SFNT/OpenType four-byte tags this crate matches
 //! on, derived from the tag's byte string with `u32::from_be_bytes`.
-//!
-//! A few tags have a second, legacy `_ALT` form: otfcc accepts an
-//! alternate spelling (`_` in place of `/` or a trailing space) for tags
-//! that aren't valid as bare filesystem/JSON-key characters.
 
 pub const TAG_BASE: u32 = u32::from_be_bytes(*b"BASE");
 pub const TAG_CFF: u32 = u32::from_be_bytes(*b"CFF ");
-pub const TAG_CFF_ALT: u32 = u32::from_be_bytes(*b"CFF_");
 pub const TAG_COLR: u32 = u32::from_be_bytes(*b"COLR");
 pub const TAG_CPAL: u32 = u32::from_be_bytes(*b"CPAL");
 pub const TAG_DSIG: u32 = u32::from_be_bytes(*b"DSIG");
@@ -16,9 +11,7 @@ pub const TAG_GPOS: u32 = u32::from_be_bytes(*b"GPOS");
 pub const TAG_GSUB: u32 = u32::from_be_bytes(*b"GSUB");
 pub const TAG_LTSH: u32 = u32::from_be_bytes(*b"LTSH");
 pub const TAG_OS_2: u32 = u32::from_be_bytes(*b"OS/2");
-pub const TAG_OS_2_ALT: u32 = u32::from_be_bytes(*b"OS_2");
 pub const TAG_SVG: u32 = u32::from_be_bytes(*b"SVG ");
-pub const TAG_SVG_ALT: u32 = u32::from_be_bytes(*b"SVG_");
 pub const TAG_TSI0: u32 = u32::from_be_bytes(*b"TSI0");
 pub const TAG_TSI1: u32 = u32::from_be_bytes(*b"TSI1");
 pub const TAG_TSI2: u32 = u32::from_be_bytes(*b"TSI2");
@@ -28,7 +21,6 @@ pub const TAG_VDMX: u32 = u32::from_be_bytes(*b"VDMX");
 pub const TAG_VORG: u32 = u32::from_be_bytes(*b"VORG");
 pub const TAG_CMAP: u32 = u32::from_be_bytes(*b"cmap");
 pub const TAG_CVT: u32 = u32::from_be_bytes(*b"cvt ");
-pub const TAG_CVT_ALT: u32 = u32::from_be_bytes(*b"cvt_");
 pub const TAG_DLNG: u32 = u32::from_be_bytes(*b"dlng");
 pub const TAG_FPGM: u32 = u32::from_be_bytes(*b"fpgm");
 pub const TAG_FVAR: u32 = u32::from_be_bytes(*b"fvar");
