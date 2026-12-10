@@ -91,7 +91,7 @@ fn fd_from_json(dump: Option<&ParsedValue>, options: &Options, top_level: bool) 
             // no need to push an empty placeholder first here.
             let mut fd_box: Box<CffTable> = fd_from_json(Some(val), options, false);
             fd_box.font_name = key[..key.len() - 1].to_vec();
-            table.fd_array.push(fd_box);
+            table.fd_array.push(*fd_box);
         }
     }
     if table.font_name.is_empty() {
@@ -107,7 +107,7 @@ fn fd_from_json(dump: Option<&ParsedValue>, options: &Options, top_level: bool) 
         let mut subfont0_name = table.font_name.clone();
         subfont0_name.extend_from_slice(b"-subfont0");
         fd0_box.font_name = subfont0_name;
-        table.fd_array.push(fd0_box);
+        table.fd_array.push(*fd0_box);
         table.is_cid = true;
     }
     if table.is_cid && table.cid_registry.is_empty() {

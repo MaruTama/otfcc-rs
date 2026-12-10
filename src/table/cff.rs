@@ -121,11 +121,7 @@ pub struct CffTable {
     /// vector, delta-encoded as stored.
     pub base_font_name: Vec<u8>,
     pub base_font_blend: Vec<f64>,
-    #[expect(
-        clippy::vec_box,
-        reason = "unboxing changes every reader and writer of the Font DICTs"
-    )]
-    pub fd_array: Vec<Box<CffTable>>,
+    pub fd_array: Vec<CffTable>,
 }
 // Reading and writing use different types: reading produces an owned pair,
 // writing borrows the `Font`'s own fields.
