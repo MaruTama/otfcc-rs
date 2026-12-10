@@ -454,7 +454,7 @@ fn cff_make_fdselect(cff: &CffTable, glyf: &GlyfTable) -> Buffer {
     build_fd_select(&fds)
 }
 fn compile_fd_buffer(
-    fd_array: &[Box<CffTable>],
+    fd_array: &[CffTable],
     string_hash: &mut indexmap::IndexMap<Vec<u8>, Vec<u8>>,
     i: u32,
 ) -> Buffer {
@@ -466,7 +466,7 @@ fn compile_fd_buffer(
     blob
 }
 fn cff_make_fdarray(
-    fd_array: &[Box<CffTable>],
+    fd_array: &[CffTable],
     string_hash: &mut indexmap::IndexMap<Vec<u8>, Vec<u8>>,
 ) -> CffIndex {
     let len = fd_array.len() as u32;
@@ -518,7 +518,7 @@ fn write_top_dict_offsets(
 /// the font dict's `Private` operands inside `idx`. `first_offset` is where
 /// the first of those private dicts will land in the file.
 fn patch_fd_array_privates(
-    fd_array: &[Box<CffTable>],
+    fd_array: &[CffTable],
     idx: &mut CffIndex,
     first_offset: u32,
 ) -> Vec<Buffer> {

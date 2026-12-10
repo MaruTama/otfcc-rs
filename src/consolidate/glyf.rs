@@ -127,7 +127,7 @@ fn consolidate_fd_select(h: &mut FdHandle, cff: Option<&CffTable>, gname: &[u8])
     if cff.fd_array.is_empty() {
         return;
     }
-    let fd_array: &Vec<Box<CffTable>> = &cff.fd_array;
+    let fd_array: &[CffTable] = &cff.fd_array;
     if h.state == HandleState::Index {
         if h.index as usize >= fd_array.len() {
             h.index = 0 as GlyphId;

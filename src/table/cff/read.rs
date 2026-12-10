@@ -59,7 +59,7 @@ fn callback_extract_private(
     let meta: &mut CffTable = if context.fd_array_index >= 0
         && (context.fd_array_index as usize) < context.meta.fd_array.len()
     {
-        context.meta.fd_array[context.fd_array_index as usize].as_mut()
+        &mut context.meta.fd_array[context.fd_array_index as usize]
     } else {
         &mut *context.meta
     };
@@ -116,7 +116,7 @@ fn callback_extract_fd(
     let meta: &mut CffTable = if context.fd_array_index >= 0
         && (context.fd_array_index as usize) < context.meta.fd_array.len()
     {
-        context.meta.fd_array[context.fd_array_index as usize].as_mut()
+        &mut context.meta.fd_array[context.fd_array_index as usize]
     } else {
         &mut *context.meta
     };
@@ -446,7 +446,7 @@ fn build_outline(
         parse_subr(i, f_raw_data, &f.top_dict, &f.fdselect, &mut local_subrs)
     };
     bc.g.fd_select = handle_from_index(GlyphId::from(fd)) as FdHandle;
-    let ctx_fd_array: &Vec<Box<CffTable>> = &meta.fd_array;
+    let ctx_fd_array: &[CffTable] = &meta.fd_array;
     if let Some(pd) = ctx_fd_array
         .get(fd as usize)
         .and_then(|t| t.private_dict.as_deref())
@@ -604,7 +604,7 @@ pub(super) fn apply_cff_matrix(cff: &CffTable, glyf: &mut GlyfTable, head: Optio
         let fd = cff
             .fd_array
             .get(g.fd_select.index as usize)
-            .map_or(cff, |fd| &**fd);
+            .map_or(cff, |fd| fd);
         let Some(matrix) = fd.font_matrix.as_deref().map(Affine::of) else {
             continue;
         };
@@ -670,10 +670,8 @@ pub fn read_cff_and_glyf_tables(packet: &Packet, head: Option<&HeadTable>) -> Cf
                         // re-derive `meta` as `(*meta).fd_array[j]` while
                         // this element is still being populated, so it
                         // must already be present in the `Vec` at that
-                        // index -- a `Box`'s heap address never moves,
-                        // even if a later `push` reallocates the `Vec`'s
-                        // own backing buffer of `Box` pointers.
-                        context.meta.fd_array.push(table_cff_new());
+                        // index.
+                        context.meta.fd_array.push(*table_cff_new());
                         context.fd_array_index = i32::from(j);
                         parse_to_callback(
                             {
