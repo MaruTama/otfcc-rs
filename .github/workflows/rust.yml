@@ -134,7 +134,8 @@ jobs:
   # Every payload font is dumped and built again, then the rebuilt font is
   # run through the OpenType Sanitizer and compared with its source by
   # fontTools and HarfBuzz: cmap, outlines, advances, origins, shaping, and
-  # the stored glyph boxes. See scripts/spec-check.py. Known findings are
+  # the stored glyph boxes. Font Bakery's OpenType profile then must warn on
+  # nothing in the rebuilt font that it passed in the source. See scripts/spec-check.py. Known findings are
   # listed in scripts/spec-check-known.txt; the job fails on a new one, and
   # on a listed one that is gone. To become a gate once it has run quietly
   # for a while.
@@ -152,6 +153,14 @@ jobs:
       # the job red on a day nothing in the repo changed.
       - name: Install the checkers
         run: pip install fonttools==4.68.0 uharfbuzz==0.57.0 opentype-sanitizer==9.2.0
+
+      # Font Bakery asks for a newer fontTools than the pin above, so it gets
+      # an environment of its own; spec-check.py runs it as a command.
+      - name: Install Font Bakery
+        run: |
+          python -m venv "$RUNNER_TEMP/fontbakery"
+          "$RUNNER_TEMP/fontbakery/bin/pip" install fontbakery==1.1.0
+          echo "FONTBAKERY=$RUNNER_TEMP/fontbakery/bin/fontbakery" >> "$GITHUB_ENV"
 
       - name: cargo build
         run: cargo build --release --locked
