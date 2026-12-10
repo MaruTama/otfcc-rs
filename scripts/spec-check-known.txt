@@ -3,5 +3,5 @@
 # the run; one that is no longer found must be removed.
 #
 # OS/2.xAvgCharWidth is rewritten by the version 3 definition in a version 2
-# table: https://github.com/MaruTama/otfcc-rs/issues/772
+# table: https://github.com/u21d4e/otfcc-rs/issues/772
 Molengo-Regular.ttf: conformance/fontbakery
