@@ -413,6 +413,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "otfcc-conform"
+version = "0.10.5"
+dependencies = [
+ "otfcc-binary",
+]
+
+[[package]]
 name = "otfcc-json"
 version = "0.10.5"
 dependencies = [

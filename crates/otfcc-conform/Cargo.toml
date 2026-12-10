@@ -1,0 +1,13 @@
+[package]
+name = "otfcc-conform"
+version = "0.10.5"
+publish = false
+edition = "2024"
+license = "Apache-2.0"
+description = "Checks a font file against rules of the OpenType specification, each cited to the text it comes from"
+
+[lints]
+workspace = true
+
+[dependencies]
+otfcc-binary = { path = "../otfcc-binary" }

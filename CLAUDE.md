@@ -140,6 +140,7 @@ cargo doc --workspace --no-deps --locked
 | 出力を変えない | `tests/golden` のチェックサム（CI の `cargo test`） |
 | ダンプは UTF-8 の JSON | `golden.rs` がダンプごとに検査（CI） |
 | ビルドしたフォントをほかのツールが読める | CI の spec-check（`scripts/spec-check.py`）。参考扱い |
+| ビルドしたフォントが仕様の規則（表の並び、チェックサム、詰め物、`cmap` のレコードの順）を守る | `crates/otfcc-conform`。規則は `crates/otfcc-conform/tests/rules.rs` が確かめ、CI の spec-check が `conformance/rules` として走らせる。参考扱い |
 | 壊れた入力で落ちない | CI の fuzz。参考扱い |
 | miri のジョブを延ばさない | miri のジョブの制限時間 15 分。超えると止まる。参考扱い |
 | `crates/` の変更でも CI が走る | ワークフローの `paths` |

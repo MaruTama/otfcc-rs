@@ -21,6 +21,8 @@ tools that do not share otfcc's code:
                       Font Bakery's OpenType profile warns or fails on
                       nothing the source font passed (skipped when the
                       `fontbakery` command is not found)
+  conformance/rules   `otfcc-conform` finds no rule of the specification
+                      broken (skipped when it is not beside otfccbuild)
 
 `tests/golden` pins what otfcc wrote the day a checksum was taken, bugs
 included. These checks ask a different question: is the output right? They
@@ -318,6 +320,18 @@ def check_fontbakery(source, rebuilt, _paths):
     return found
 
 
+def check_rules(_source, rebuilt, _paths):
+    tool = os.path.join(rebuilt["bin"], "otfcc-conform")
+    if not os.path.exists(tool):
+        return None
+    done = subprocess.run([tool, rebuilt["path"]], capture_output=True, text=True)
+    prefix = rebuilt["path"] + ": "
+    found = [line.removeprefix(prefix) for line in done.stdout.splitlines() if line.startswith(prefix)]
+    if done.returncode not in (0, 1) or (done.returncode == 1 and not found):
+        return [f"otfcc-conform exited with {done.returncode}: {done.stderr.strip()}"]
+    return found
+
+
 CHECKS = [
     ("structure/ots", check_ots),
     ("structure/parse", check_parse),
@@ -328,6 +342,7 @@ CHECKS = [
     ("roundtrip/shaping", check_shaping),
     ("derived/bbox", check_bbox),
     ("conformance/fontbakery", check_fontbakery),
+    ("conformance/rules", check_rules),
 ]
 
 
@@ -359,7 +374,7 @@ def main() -> int:
             findings += 1
             continue
         source = {"path": path, "font": TTFont(path, lazy=False)}
-        rebuilt = {"path": rebuilt_path, "font": TTFont(rebuilt_path, lazy=False)}
+        rebuilt = {"path": rebuilt_path, "font": TTFont(rebuilt_path, lazy=False), "bin": args.bin}
         for check_id, check in CHECKS:
             if args.only and not check_id.startswith(args.only):
                 continue
