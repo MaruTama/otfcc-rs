@@ -1,6 +1,5 @@
 use super::*;
 use crate::libcff::TYPE2_TRANSIENT_ARRAY;
-use crate::libcff::index::CffIndexCountType;
 
 use crate::table::glyf::new_glyf_glyph;
 
@@ -16,7 +15,6 @@ use crate::table::glyf::new_glyf_glyph;
 
 fn empty_cff_index() -> CffIndex {
     CffIndex {
-        count_type: CffIndexCountType::U16,
         count: 0,
         off_size: 0,
         offset: Vec::new(),
@@ -47,8 +45,6 @@ fn points_drawn(operands: usize, op: u8) -> usize {
         j_point: 0,
         default_width_x: 0.0,
         nominal_width_x: 0.0,
-        defined_h_stems: 0,
-        defined_v_stems: 0,
         defined_hint_masks: 0,
         defined_contour_masks: 0,
         randx: 0,

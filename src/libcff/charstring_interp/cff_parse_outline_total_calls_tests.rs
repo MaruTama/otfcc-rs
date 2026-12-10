@@ -1,12 +1,10 @@
 use super::*;
 use crate::libcff::TYPE2_TRANSIENT_ARRAY;
-use crate::libcff::index::CffIndexCountType;
 
 use crate::table::glyf::{Glyph, new_glyf_glyph};
 
 fn empty_cff_index() -> CffIndex {
     CffIndex {
-        count_type: CffIndexCountType::U16,
         count: 0,
         off_size: 0,
         offset: Vec::new(),
@@ -21,8 +19,6 @@ fn dummy_outline_context(g: &mut Glyph) -> OutlineBuilderContext<'_> {
         j_point: 0,
         default_width_x: 0.0,
         nominal_width_x: 0.0,
-        defined_h_stems: 0,
-        defined_v_stems: 0,
         defined_hint_masks: 0,
         defined_contour_masks: 0,
         randx: 0,
@@ -46,7 +42,6 @@ fn one_trivial_gsubr() -> CffIndex {
     let mut offset = vec![1u32; 108];
     offset.push(3);
     CffIndex {
-        count_type: CffIndexCountType::U16,
         count: 108,
         off_size: 1,
         offset,

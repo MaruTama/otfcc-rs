@@ -287,7 +287,6 @@ fn cff_compile_nameindex(cff: &mut CffTable) -> Result<Buffer, BuildError> {
         off_size: 4,
         offset: vec![1, cff.font_name.len() as u32 + 1],
         data: name_data,
-        ..Default::default()
     };
     let buf = build_index(&name_index)?;
     cff.font_name = Vec::new();

@@ -1,4 +1,4 @@
-use otfcc_binary::{FontReader, ReadError};
+use otfcc_binary::FontReader;
 
 use crate::libcff::charset::CffCharset;
 use crate::libcff::charset::extract_charset;
@@ -8,19 +8,9 @@ use crate::libcff::fdselect::extract_fd_select;
 use crate::libcff::index::CffIndex;
 use crate::libcff::index::{empty_index, get_index_length, parse_index};
 use crate::libcff::{
-    CffEncoding, CffEncodingRangeFormat1, CffEncodingSupplement, CffFile, OP_CHAR_STRINGS,
-    OP_CHARSET, OP_ENCODING, OP_FD_ARRAY, OP_FD_SELECT, OP_PRIVATE, OP_SUBRS,
+    CffFile, OP_CHAR_STRINGS, OP_CHARSET, OP_FD_ARRAY, OP_FD_SELECT, OP_PRIVATE, OP_SUBRS,
 };
 
-/// The Top DICT's Encoding offset is overloaded by spec: values 0 and 1
-/// select the two predefined (Standard/Expert) encodings outright, and
-/// any other value is a real offset into an embedded encoding table.
-/// `CffEncoding` (`libcff.rs`) is the crate's own classification of the
-/// result; these two constants are just the spec's special-cased offset
-/// values `parse_encoding` compares against before treating an offset as
-/// real.
-const CFF_STANDARD_ENCODING_OFFSET: i32 = 0;
-const CFF_EXPERT_ENCODING_OFFSET: i32 = 1;
 // The Type 2 Charstring spec (Adobe TN #5177) caps subroutine call nesting
 // at 10. A subroutine that calls itself, directly or through others, would
 // otherwise recurse until the stack overflows, as the C implementation
@@ -49,55 +39,6 @@ pub(crate) const MAX_SUBR_CALL_DEPTH: u32 = 10;
 // nowhere near it) while stopping the amplification attack at a small
 // fraction of a second.
 pub(crate) const MAX_TOTAL_SUBR_CALLS: u32 = 10_000;
-// Reads the Encoding at `offset`. The three formats put their count and
-// array right after the format byte, so one `FontReader` walks the whole
-// record. A negative `offset` or any read past the table gives
-// `Unspecified`, as a font with no Encoding key does.
-fn parse_encoding(cff: &CffFile, offset: i32) -> CffEncoding {
-    if offset == CFF_STANDARD_ENCODING_OFFSET {
-        return CffEncoding::Standard;
-    } else if offset == CFF_EXPERT_ENCODING_OFFSET {
-        return CffEncoding::Expert;
-    }
-    if offset < 0 {
-        return CffEncoding::Unspecified;
-    }
-    read_encoding(cff.raw_data.as_slice(), offset as usize).unwrap_or(CffEncoding::Unspecified)
-}
-fn read_encoding(slice: &[u8], offset: usize) -> Result<CffEncoding, ReadError> {
-    let mut r = FontReader::new(slice).at(offset)?;
-    match r.u8()? {
-        0 => {
-            let ncodes = r.u8()?;
-            let mut code: Vec<u8> = Vec::with_capacity(ncodes as usize);
-            for _ in 0..ncodes {
-                code.push(r.u8()?);
-            }
-            Ok(CffEncoding::Format0(code))
-        }
-        1 => {
-            let nranges = r.u8()?;
-            let mut range1: Vec<CffEncodingRangeFormat1> = Vec::with_capacity(nranges as usize);
-            for _ in 0..nranges {
-                let first = r.u8()?;
-                let nleft = r.u8()?;
-                range1.push(CffEncodingRangeFormat1 { first, nleft });
-            }
-            Ok(CffEncoding::Format1(range1))
-        }
-        nsup => {
-            // Any other format byte is read as the supplement count `nsup`,
-            // as the C code did.
-            let mut supplement: Vec<CffEncodingSupplement> = Vec::with_capacity(nsup as usize);
-            for _ in 0..nsup {
-                let code = r.u8()?;
-                let glyph = r.u16()?;
-                supplement.push(CffEncodingSupplement { code, glyph });
-            }
-            Ok(CffEncoding::FormatSupplement(supplement))
-        }
-    }
-}
 fn parse_cff_bytecode(cff: &mut CffFile) {
     let mut pos: u32;
     let offset: i32;
@@ -156,12 +97,6 @@ fn parse_cff_bytecode(cff: &mut CffFile) {
         } else {
             empty_index(&mut cff.char_strings);
             tracing::warn!("[libcff] Bad CFF font: no any glyph data.\n");
-        }
-        offset_0 = parse_dict_key_int(top_dict_bytes, OP_ENCODING, 0);
-        if offset_0 != -1 {
-            cff.encodings = parse_encoding(cff, offset_0);
-        } else {
-            cff.encodings = CffEncoding::Unspecified;
         }
         offset_0 = parse_dict_key_int(top_dict_bytes, OP_CHARSET, 0);
         if offset_0 != -1 {
@@ -233,7 +168,6 @@ pub fn open_stream(data: &[u8]) -> Box<CffFile> {
         top_dict: CffIndex::default(),
         string: CffIndex::default(),
         global_subr: CffIndex::default(),
-        encodings: CffEncoding::Unspecified,
         charsets: CffCharset::IsoAdobe,
         fdselect: CffFdSelect::Unspecified,
         char_strings: CffIndex::default(),
@@ -377,11 +311,9 @@ pub use crate::libcff::charstring_interp::parse_outline;
 #[cfg(test)]
 mod cff_header_and_encoding_tests {
     use super::*;
-    use crate::libcff::index::CffIndexCountType;
 
     fn empty_cff_index() -> CffIndex {
         CffIndex {
-            count_type: CffIndexCountType::U16,
             count: 0,
             off_size: 0,
             offset: Vec::new(),
@@ -403,7 +335,6 @@ mod cff_header_and_encoding_tests {
             top_dict: empty_cff_index(),
             string: empty_cff_index(),
             global_subr: empty_cff_index(),
-            encodings: CffEncoding::Unspecified,
             charsets: CffCharset::IsoAdobe,
             fdselect: CffFdSelect::Unspecified,
             char_strings: empty_cff_index(),
@@ -425,60 +356,6 @@ mod cff_header_and_encoding_tests {
         assert_eq!(cff.head.minor, 0);
         assert_eq!(cff.head.hdr_size, 0);
         assert_eq!(cff.head.off_size, 0);
-    }
-
-    #[test]
-    fn parse_encoding_format0_reads_the_code_array() {
-        // offset=0/1 are reserved predefined-encoding sentinels, so the
-        // real data starts at offset 2.
-        let data = [0u8, 0, 0x00, 0x02, 5, 9]; // format=0, codes=[5,9]
-        let cff = cff_file_over(&data);
-        let CffEncoding::Format0(code) = parse_encoding(&cff, 2) else {
-            panic!("expected Format0");
-        };
-        assert_eq!(code, vec![5, 9]);
-    }
-
-    #[test]
-    fn parse_encoding_format0_truncated_falls_back_to_unspecified_instead_of_reading_oob() {
-        let data = [0u8, 0, 0x00, 0x02, 5]; // format=0, ncodes=2, only 1 code present
-        let cff = cff_file_over(&data);
-        let result = parse_encoding(&cff, 2);
-        assert!(matches!(result, CffEncoding::Unspecified));
-    }
-
-    #[test]
-    fn parse_encoding_format1_reads_the_ranges() {
-        let data = [0u8, 0, 0x01, 0x01, 10, 3]; // format=1, one range: first=10, nleft=3
-        let cff = cff_file_over(&data);
-        let CffEncoding::Format1(range1) = parse_encoding(&cff, 2) else {
-            panic!("expected Format1");
-        };
-        assert_eq!(range1.len(), 1);
-        assert_eq!((range1[0].first, range1[0].nleft), (10, 3));
-    }
-
-    #[test]
-    fn parse_encoding_any_other_format_byte_is_read_as_the_supplement_count() {
-        // The byte 2 is neither format 0 nor 1, so it is also the count of
-        // (code, glyph) supplements that follow.
-        let data = [0u8, 0, 0x02, 7, 0x00, 0x09, 8, 0x00, 0x0A];
-        let cff = cff_file_over(&data);
-        let CffEncoding::FormatSupplement(sup) = parse_encoding(&cff, 2) else {
-            panic!("expected FormatSupplement");
-        };
-        assert_eq!(sup.len(), 2);
-        assert_eq!((sup[0].code, sup[0].glyph), (7, 9));
-        assert_eq!((sup[1].code, sup[1].glyph), (8, 10));
-    }
-
-    #[test]
-    fn parse_encoding_negative_offset_falls_back_to_unspecified_instead_of_reading_before_the_buffer()
-     {
-        let data = [0u8; 8];
-        let cff = cff_file_over(&data);
-        let result = parse_encoding(&cff, -5);
-        assert!(matches!(result, CffEncoding::Unspecified));
     }
 
     #[test]
@@ -517,7 +394,7 @@ mod cff_open_stream_tests {
     // header + 4 empty INDEXes (Name/Top DICT/String/Global Subr), each
     // its 2-byte count alone. With an
     // empty Top DICT, `parse_cff_bytecode` never assigns `char_strings`,
-    // `font_dict`, `encodings`, `charsets` or `fdselect`; dropping the
+    // `font_dict`, `charsets` or `fdselect`; dropping the
     // `CffFile` must still be sound (checked under Miri).
     #[test]
     fn open_and_close_on_a_font_with_an_empty_top_dict_does_not_construct_invalid_values() {
@@ -533,7 +410,6 @@ mod cff_open_stream_tests {
         assert_eq!(file.char_strings.count, 0);
         assert!(file.char_strings.data.is_empty());
         assert_eq!(file.font_dict.count, 0);
-        assert!(matches!(file.encodings, CffEncoding::Unspecified));
         assert!(matches!(file.charsets, CffCharset::IsoAdobe));
         assert!(matches!(file.fdselect, CffFdSelect::Unspecified));
         assert_eq!(file.local_subr.count, 0);
@@ -571,12 +447,10 @@ mod cff_index_layout_tests {
 #[cfg(test)]
 mod locate_subr_tests {
     use super::*;
-    use crate::libcff::index::CffIndexCountType;
     use crate::support::primitives::Arity;
 
     fn subr_index(offset: Vec<u32>, data: Vec<u8>) -> CffIndex {
         CffIndex {
-            count_type: CffIndexCountType::U16,
             count: (offset.len().saturating_sub(1)) as Arity,
             off_size: 1,
             offset,
@@ -642,11 +516,9 @@ mod locate_subr_tests {
 mod cff_parse_subr_tests {
     use super::*;
     use crate::libcff::fdselect::CffFdSelect;
-    use crate::libcff::index::CffIndexCountType;
 
     fn empty_cff_index() -> CffIndex {
         CffIndex {
-            count_type: CffIndexCountType::U16,
             count: 0,
             off_size: 0,
             offset: Vec::new(),
@@ -665,7 +537,6 @@ mod cff_parse_subr_tests {
         // One font dict (`count: 1`), but the FDSelect claims glyph 0
         // belongs to font dict 99.
         let fdarray = CffIndex {
-            count_type: CffIndexCountType::U16,
             count: 1,
             off_size: 1,
             offset: vec![1, 1],

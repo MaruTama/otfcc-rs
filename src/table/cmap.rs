@@ -69,10 +69,6 @@ pub fn encode_cmap_by_name(cmap: &mut CmapTable, c: i32, name: Vec<u8>) -> bool 
         handle_from_name(Some(name)) as GlyphHandle,
     )
 }
-/// Removes the mapping of `c`. Returns whether there was one.
-pub fn unmap_cmap(cmap: &mut CmapTable, c: i32) -> bool {
-    cmap.unicodes.remove(&c).is_some()
-}
 /// The glyph `c` is mapped to, if any.
 pub fn cmap_lookup(cmap: &CmapTable, c: i32) -> Option<&GlyphHandle> {
     cmap.unicodes.get(&c)
@@ -92,11 +88,6 @@ pub fn encode_cmap_uvs_by_name(cmap: &mut CmapTable, c: CmapUvsKey, name: Vec<u8
         c,
         handle_from_name(Some(name)) as GlyphHandle,
     )
-}
-/// Removes the mapping of the variation sequence `c`. Returns whether there was
-/// one.
-pub fn unmap_cmap_uvs(cmap: &mut CmapTable, c: CmapUvsKey) -> bool {
-    cmap.uvs.remove(&c).is_some()
 }
 /// The glyph the variation sequence `c` is mapped to, if any.
 pub fn cmap_lookup_uvs(cmap: &CmapTable, c: CmapUvsKey) -> Option<&GlyphHandle> {

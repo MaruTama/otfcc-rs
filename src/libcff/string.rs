@@ -429,11 +429,9 @@ pub fn get_cff_sid(idx: u16, str: &CffIndex) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod get_cff_sid_tests {
     use super::*;
-    use crate::libcff::index::CffIndexCountType;
 
     fn string_index(offset: Vec<u32>, data: Vec<u8>) -> CffIndex {
         CffIndex {
-            count_type: CffIndexCountType::U16,
             count: (offset.len().saturating_sub(1)) as Arity,
             off_size: 1,
             offset,

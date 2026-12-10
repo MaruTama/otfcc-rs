@@ -1,6 +1,5 @@
 use super::*;
 use crate::libcff::TYPE2_TRANSIENT_ARRAY;
-use crate::libcff::index::CffIndexCountType;
 
 use crate::table::glyf::new_glyf_glyph;
 
@@ -20,7 +19,6 @@ fn subrs_108() -> CffIndex {
         offset.push(data.len() as u32 + 1);
     }
     CffIndex {
-        count_type: CffIndexCountType::U16,
         count: 108,
         off_size: 1,
         offset,
@@ -30,7 +28,6 @@ fn subrs_108() -> CffIndex {
 
 fn empty_cff_index() -> CffIndex {
     CffIndex {
-        count_type: CffIndexCountType::U16,
         count: 0,
         off_size: 0,
         offset: Vec::new(),
@@ -59,8 +56,6 @@ fn points_after_calling_minus_107(
         j_point: 0,
         default_width_x: 0.0,
         nominal_width_x: 0.0,
-        defined_h_stems: 0,
-        defined_v_stems: 0,
         defined_hint_masks: 0,
         defined_contour_masks: 0,
         randx: 0,

@@ -21,7 +21,6 @@ pub struct TuplePolymorphizerCtx<'a> {
     pub fvar: Option<&'a mut FvarTable>,
     /// The number of axes, which is the length of every tuple.
     pub dimensions: u16,
-    pub shared_tuple_count: u16,
     /// The byte offset of the shared tuples in `gvar`. Reads through it are
     /// checked against the table's length.
     pub shared_tuples_offset: usize,
@@ -595,9 +594,9 @@ pub(super) fn polymorphize(packet: &Packet, glyf: &mut GlyfTable, ctx: &mut Glyf
         tracing::warn!("Axes number in GVAR and FVAR are inequal");
         return;
     }
-    let Ok(shared_tuple_count) = header.u16() else {
+    if header.u16().is_err() {
         return;
-    };
+    } // sharedTupleCount: not read
     let Ok(shared_tuples_offset) = header.u32() else {
         return;
     };
@@ -657,7 +656,6 @@ pub(super) fn polymorphize(packet: &Packet, glyf: &mut GlyfTable, ctx: &mut Glyf
         let mut tpctx = TuplePolymorphizerCtx {
             fvar: ctx.fvar.as_deref_mut(),
             dimensions,
-            shared_tuple_count,
             shared_tuples_offset: shared_tuples_offset as usize,
             n_phantom_points: ctx.n_phantom_points,
         };
