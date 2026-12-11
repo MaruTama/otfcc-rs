@@ -1,4 +1,5 @@
 //! The sfnt container: the table directory and the bytes of each table.
+use crate::Outcome;
 use otfcc_binary::FontReader;
 use std::fmt;
 
@@ -89,6 +90,36 @@ impl<'a> Sfnt<'a> {
         self.data.get(start..end)
     }
 
+    /// The table `tag`, when it holds at least `len` bytes. Otherwise the
+    /// outcome of a rule that reads that much of it.
+    pub fn need(&self, tag: &[u8; 4], len: usize) -> Result<&'a [u8], Outcome> {
+        let name = tag.escape_ascii();
+        let Some(record) = self.record(tag) else {
+            return Err(Outcome::NotApplicable(format!(
+                "the font has no '{name}' table"
+            )));
+        };
+        match self.table(record) {
+            Some(table) if table.len() >= len => Ok(table),
+            Some(table) => Err(Outcome::Undecided(format!(
+                "'{name}' is {} bytes; the rule reads {len}",
+                table.len()
+            ))),
+            None => Err(Outcome::Undecided(format!(
+                "the file does not hold all of '{name}'"
+            ))),
+        }
+    }
+
+    pub fn has(&self, tag: &[u8; 4]) -> bool {
+        self.record(tag).is_some()
+    }
+
+    /// `numGlyphs` of the `maxp` table.
+    pub fn num_glyphs(&self) -> Result<u16, Outcome> {
+        Ok(u16_at(self.need(b"maxp", 6)?, 4))
+    }
+
     /// The first record with `tag`.
     pub fn record(&self, tag: &[u8; 4]) -> Option<&TableRecord> {
         self.records.iter().find(|record| &record.tag == tag)
@@ -109,4 +140,14 @@ pub(crate) fn checksum(data: &[u8]) -> u32 {
         sum = sum.wrapping_add(u32::from_be_bytes(last));
     }
     sum
+}
+
+/// The `uint16` at `at`. The caller has asked [`Sfnt::need`] for that much.
+pub(crate) fn u16_at(table: &[u8], at: usize) -> u16 {
+    u16::from_be_bytes([table[at], table[at + 1]])
+}
+
+/// The `uint32` at `at`. The caller has asked [`Sfnt::need`] for that much.
+pub(crate) fn u32_at(table: &[u8], at: usize) -> u32 {
+    u32::from_be_bytes([table[at], table[at + 1], table[at + 2], table[at + 3]])
 }

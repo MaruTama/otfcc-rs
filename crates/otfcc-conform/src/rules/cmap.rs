@@ -52,27 +52,24 @@ pub(crate) const ENCODING_RECORDS_SORTED: Rule = Rule {
     id: "cmap/encoding-records-sorted",
     source: Source {
         document: Document::OpenType,
-        section: "cmap, Encoding records and encodings",
+        chapter: "cmap",
+        section: "Encoding records and encodings",
     },
     requirement: Requirement::Must,
     summary: "The encoding records must be sorted by platform ID, then encoding ID, then the subtable's language, and each combination may appear only once.",
+    quote: "Each platform ID, platform-specific encoding ID, and subtable language combination may appear only once in the 'cmap' table.",
     check: |font| {
-        let Some(record) = font.record(b"cmap") else {
-            return Outcome::NotApplicable("the font has no 'cmap' table");
-        };
-        let Some(table) = font.table(record) else {
-            return Outcome::Undecided("the file does not hold all of 'cmap'".to_owned());
-        };
+        let table = font.need(b"cmap", 0)?;
         let keys = match keys(table) {
             Ok(Ok(keys)) => keys,
-            Ok(Err(why)) => return Outcome::Undecided(why),
+            Ok(Err(why)) => return Err(Outcome::Undecided(why)),
             Err(_) => {
-                return Outcome::Undecided(
+                return Err(Outcome::Undecided(
                     "'cmap' ends inside its encoding records or a subtable header".to_owned(),
-                );
+                ));
             }
         };
-        let failures: Vec<String> = keys
+        Ok(keys
             .windows(2)
             .filter(|pair| pair[0] >= pair[1])
             .map(|pair| {
@@ -82,11 +79,6 @@ pub(crate) const ENCODING_RECORDS_SORTED: Rule = Rule {
                     format!("{} comes before {}", describe(pair[0]), describe(pair[1]))
                 }
             })
-            .collect();
-        if failures.is_empty() {
-            Outcome::Pass
-        } else {
-            Outcome::Fail(failures)
-        }
+            .collect())
     },
 };

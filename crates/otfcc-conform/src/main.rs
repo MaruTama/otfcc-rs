@@ -1,13 +1,15 @@
 //! `otfcc-conform [--document NAME] FONT...`: prints every rule each font
 //! breaks, or only the rules of one document. `otfcc-conform --rules` lists
-//! the rules and where each is written.
+//! the rules and where each is written, and `--rules-tsv` the same as one
+//! tab-separated line for each rule.
 //!
 //! Exits with 1 when a font breaks a rule, and with 2 when a file cannot be
 //! read or is not a single font.
 use otfcc_conform::{Outcome, RULES, Requirement, check};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: otfcc-conform [--document NAME] FONT...\n       otfcc-conform --rules";
+const USAGE: &str =
+    "usage: otfcc-conform [--document NAME] FONT...\n       otfcc-conform --rules | --rules-tsv";
 
 fn level(requirement: Requirement) -> &'static str {
     match requirement {
@@ -32,6 +34,20 @@ fn main() -> ExitCode {
                         rule.summary,
                         rule.source.document.title(),
                         rule.source.section
+                    );
+                }
+                return ExitCode::SUCCESS;
+            }
+            "--rules-tsv" => {
+                for rule in RULES {
+                    println!(
+                        "{}\t{}\t{}\t{}\t{}\t{}",
+                        rule.id,
+                        level(rule.requirement),
+                        rule.source.document.name(),
+                        rule.source.chapter,
+                        rule.source.section,
+                        rule.quote
                     );
                 }
                 return ExitCode::SUCCESS;
