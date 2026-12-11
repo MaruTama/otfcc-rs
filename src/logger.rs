@@ -393,7 +393,7 @@ pub fn install_stderr(verbosity: u8) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
+    use std::sync::{Arc, OnceLock};
     use tracing_subscriber::layer::SubscriberExt as _;
 
     /// The pre-`tracing` logger, copied unchanged as the reference the new
@@ -510,11 +510,28 @@ mod tests {
         }
     }
 
-    fn layer_output(ops: &[Op], verbosity: u8) -> String {
+    /// What the layer prints at `verbosity` while `body` runs on this
+    /// thread.
+    fn captured(verbosity: u8, body: impl FnOnce()) -> String {
+        // tracing caches for each callsite whether any subscriber wants it.
+        // While only one subscriber exists it asks the default of whichever
+        // thread reaches the callsite first, so a test on another thread
+        // that opens a stage with no subscriber turns that callsite off for
+        // this one. Two more subscribers that live as long as the process
+        // make tracing ask every subscriber instead.
+        static OTHERS: OnceLock<[tracing::Dispatch; 2]> = OnceLock::new();
+        OTHERS.get_or_init(|| {
+            [(); 2].map(|()| tracing::Dispatch::new(tracing::subscriber::NoSubscriber::new()))
+        });
         let buf = SharedBuf::default();
         let subscriber = tracing_subscriber::Registry::default()
             .with(OtfccTreeLayer::new(verbosity, buf.clone()));
-        tracing::subscriber::with_default(subscriber, || {
+        tracing::subscriber::with_default(subscriber, body);
+        String::from_utf8(buf.0.lock().unwrap().clone()).unwrap()
+    }
+
+    fn layer_output(ops: &[Op], verbosity: u8) -> String {
+        captured(verbosity, || {
             let mut open: Vec<StageGuard> = Vec::new();
             for op in ops {
                 match op {
@@ -528,8 +545,7 @@ mod tests {
                     Op::Log(LoggerType::Progress, m) => tracing::debug!("{m}"),
                 }
             }
-        });
-        String::from_utf8(buf.0.lock().unwrap().clone()).unwrap()
+        })
     }
 
     /// A run shaped like `otfccdump`'s: a root indent, nested stages with
@@ -588,9 +604,7 @@ mod tests {
                 panic!("a message below the verbosity limit was formatted");
             }
         }
-        let subscriber = tracing_subscriber::Registry::default()
-            .with(OtfccTreeLayer::new(1, SharedBuf::default()));
-        tracing::subscriber::with_default(subscriber, || {
+        captured(1, || {
             tracing::info!("{}", Panics);
             tracing::debug!("{}", Panics);
         });
@@ -607,16 +621,13 @@ mod tests {
             stage.finish();
             Ok(())
         }
-        let buf = SharedBuf::default();
-        let subscriber =
-            tracing_subscriber::Registry::default().with(OtfccTreeLayer::new(0xff, buf.clone()));
-        tracing::subscriber::with_default(subscriber, || {
+        let printed = captured(0xff, || {
             let _root = indent("otfccdump");
             assert!(read_sfnt().is_err());
             tracing::error!("after");
         });
         assert_eq!(
-            String::from_utf8(buf.0.lock().unwrap().clone()).unwrap(),
+            printed,
             "otfccdump : Read SFNT : Begin\n          |-Read SFNT : [ERROR] Cannot read\notfccdump : [ERROR] after\n"
         );
     }
