@@ -2,12 +2,19 @@
 # `crates/otfcc-cli` holds the two command-line tools; `crates/otfcc-json`
 # (JSON) and `crates/otfcc-binary` (binary reading, writing and packing) are
 # the layers the library uses that know nothing about fonts' tables.
+# `crates/otfcc-conform` checks a font file against the specification and
+# uses only `crates/otfcc-binary`, so that it can leave this workspace.
 # `default-members` makes a plain `cargo build`/`cargo test` at the root
 # include the tools. Declaring the workspace here also stops cargo from
 # looking for one above this checkout. `fuzz/` declares its own workspace.
 [workspace]
-members = ["crates/otfcc-binary", "crates/otfcc-cli", "crates/otfcc-json"]
-default-members = [".", "crates/otfcc-cli"]
+members = [
+    "crates/otfcc-binary",
+    "crates/otfcc-cli",
+    "crates/otfcc-conform",
+    "crates/otfcc-json",
+]
+default-members = [".", "crates/otfcc-cli", "crates/otfcc-conform"]
 
 [package]
 name = "otfcc_rust"

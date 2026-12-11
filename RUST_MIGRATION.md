@@ -70,6 +70,11 @@ crates/otfcc-binary/        `otfcc_binary`: bounds-checked reading
                             (`FontReader`), the write buffer (`Buffer`) and
                             the offset-graph packer (`bk`); no otfcc
                             dependency and no unsafe code
+crates/otfcc-conform/       `otfcc_conform` and the `otfcc-conform` binary:
+                            checks a font file against rules of the OpenType
+                            specification, each cited to its text. Reads the
+                            bytes itself through `FontReader` and uses
+                            nothing else of otfcc
 ```
 
 Every directory has a sibling module file (`src/support.rs` for
