@@ -9,8 +9,13 @@ const HHEA: Source = Source {
     section: "hhea, Horizontal Header Table",
 };
 
-/// The length of the `hhea` table.
-const HHEA_LEN: usize = 36;
+/// The length of the `hhea` table, and of `vhea`.
+pub(crate) const HHEA_LEN: usize = 36;
+
+/// The advance width and the left side bearing 'hmtx' gives each glyph.
+fn horizontal(font: &Sfnt<'_>) -> Result<Vec<(u16, i16)>, Outcome> {
+    long_metrics(font, b"hhea", b"hmtx")
+}
 
 pub(crate) const HHEA_VERSION: Rule = Rule {
     id: "hhea/version",
@@ -61,15 +66,22 @@ pub(crate) const METRIC_DATA_FORMAT: Rule = Rule {
     },
 };
 
-/// The advance width and the left side bearing 'hmtx' gives each glyph.
-fn horizontal(font: &Sfnt<'_>) -> Result<Vec<(u16, i16)>, Outcome> {
-    let metrics = usize::from(u16_at(font.need(b"hhea", HHEA_LEN)?, 34));
+/// The advance and the side bearing that the metrics table `metrics_tag`
+/// gives each glyph; `header_tag` is the table that counts its long
+/// metrics, 'hhea' or 'vhea'.
+pub(crate) fn long_metrics(
+    font: &Sfnt<'_>,
+    header_tag: &[u8; 4],
+    metrics_tag: &[u8; 4],
+) -> Result<Vec<(u16, i16)>, Outcome> {
+    let metrics = usize::from(u16_at(font.need(header_tag, HHEA_LEN)?, 34));
     let glyphs = usize::from(font.num_glyphs()?);
-    let hmtx = font.need(b"hmtx", 0)?;
+    let hmtx = font.need(metrics_tag, 0)?;
     if metrics == 0 || metrics > glyphs || hmtx.len() < 2 * (metrics + glyphs) {
-        return Err(Outcome::Undecided(
-            "'hmtx' does not hold the metrics of every glyph".to_owned(),
-        ));
+        return Err(Outcome::Undecided(format!(
+            "'{}' does not hold the metrics of every glyph",
+            String::from_utf8_lossy(metrics_tag)
+        )));
     }
     Ok((0..glyphs)
         .map(|glyph| {

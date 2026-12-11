@@ -1,0 +1,5 @@
+# Sentences of the chapter `vmtx` that no rule checks, and why.
+# scripts/conform-coverage.py reads this file and explains the reasons.
+
+691507bd0439 prose     Only one such run is allowed per font,
+f707d5596344 prose     This array contains the top sidebearings of glyphs

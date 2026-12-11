@@ -1,0 +1,11 @@
+# Sentences of the chapter `vhea` that no rule checks, and why.
+# scripts/conform-coverage.py reads this file and explains the reasons.
+
+c10ef99f3b53 elsewhere Data in the vertical header table must be
+24a02a97ed9e elsewhere The advance height and top sidebearing values in
+f2e1ccb92f7e elsewhere FWORD | lineGap | Reserved;
+1e88116bd7b7 elsewhere set to 0 |
+5a03f44de4da elsewhere This value must be consistent with the entries
+082c76bb594b judgment  It is usually set to (head.unitsPerEm)/2.
+c1f5ebc83854 judgment  It is usually set to -(head.unitsPerEm/2).
+4da248ed898e prose     22/2 | 0 | caretOffset | Value set

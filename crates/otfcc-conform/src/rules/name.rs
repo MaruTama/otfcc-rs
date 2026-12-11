@@ -449,6 +449,38 @@ pub(crate) const WWS_NAMES_WITH_BIT_8: Rule = Rule {
     },
 };
 
+pub(crate) const SUBFAMILY_MATCHES_FS_SELECTION: Rule = Rule {
+    id: "name/subfamily-matches-fs-selection",
+    source: name("Name IDs"),
+    requirement: Requirement::Should,
+    summary: "A Font Subfamily name of Regular, Italic, Bold or Bold Italic in US English should have bits 0 and 5 of OS/2.fsSelection to match.",
+    quote: "This four-way distinction should also be reflected in the OS/2.fsSelection field, using bits 0 and 5.",
+    check: |font| {
+        let names = Names::of(font)?;
+        let selection = u16_at(font.need(b"OS/2", 64)?, 62);
+        let (italic, bold) = (selection & 0x01 != 0, selection & 0x20 != 0);
+        Ok(names
+            .texts(2)
+            .filter(|(record, _)| record.platform == 3 && record.language == 0x409)
+            .filter_map(|(record, text)| {
+                let named = match text.as_str() {
+                    "Regular" => (false, false),
+                    "Italic" => (true, false),
+                    "Bold" => (false, true),
+                    "Bold Italic" => (true, true),
+                    _ => return None,
+                };
+                (named != (italic, bold)).then(|| {
+                    format!(
+                        "{} is {text:?}, and fsSelection is 0x{selection:04X}",
+                        record.describe()
+                    )
+                })
+            })
+            .collect())
+    },
+};
+
 pub(crate) const WINDOWS_ENCODING_MATCHES_CMAP: Rule = Rule {
     id: "name/windows-encoding-matches-cmap",
     source: name("Windows platform (platform ID= 3)"),

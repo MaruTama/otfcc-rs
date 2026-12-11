@@ -31,10 +31,22 @@ struct Glyph {
     description: Option<Description>,
 }
 
+impl Glyph {
+    /// How many bytes of instructions the glyph has.
+    fn instructions(&self) -> usize {
+        match &self.description {
+            Some(Description::Simple(simple)) => simple.instructions,
+            Some(Description::Composite(_, instructions)) => *instructions,
+            None => 0,
+        }
+    }
+}
+
 enum Description {
     Simple(Simple),
-    /// The flags and the glyph of each component.
-    Composite(Vec<(u16, u16)>),
+    /// The flags and the glyph of each component, and how many bytes of
+    /// instructions follow them.
+    Composite(Vec<(u16, u16)>, usize),
 }
 
 struct Simple {
@@ -42,6 +54,8 @@ struct Simple {
     /// One flag for each point.
     flags: Vec<u8>,
     points: Vec<(i32, i32)>,
+    /// How many bytes of instructions the glyph has.
+    instructions: usize,
 }
 
 fn coordinates(
@@ -74,10 +88,11 @@ fn simple(r: &mut FontReader<'_>, contours: i16) -> Result<Simple, ReadError> {
             ends,
             flags: Vec::new(),
             points: Vec::new(),
+            instructions: 0,
         });
     };
-    let instructions = r.u16()?;
-    r.skip(usize::from(instructions))?;
+    let instructions = usize::from(r.u16()?);
+    r.skip(instructions)?;
     let count = usize::from(last) + 1;
     let mut flags = Vec::with_capacity(count);
     while flags.len() < count {
@@ -91,10 +106,11 @@ fn simple(r: &mut FontReader<'_>, contours: i16) -> Result<Simple, ReadError> {
         ends,
         flags,
         points: x.into_iter().zip(y).collect(),
+        instructions,
     })
 }
 
-fn composite(r: &mut FontReader<'_>) -> Result<Vec<(u16, u16)>, ReadError> {
+fn composite(r: &mut FontReader<'_>) -> Result<(Vec<(u16, u16)>, usize), ReadError> {
     let mut components = Vec::new();
     loop {
         let flags = r.u16()?;
@@ -114,11 +130,12 @@ fn composite(r: &mut FontReader<'_>) -> Result<Vec<(u16, u16)>, ReadError> {
             break;
         }
     }
+    let mut instructions = 0;
     if components.iter().any(|(flags, _)| flags & 0x0100 != 0) {
-        let instructions = r.u16()?;
-        r.skip(usize::from(instructions))?;
+        instructions = usize::from(r.u16()?);
+        r.skip(instructions)?;
     }
-    Ok(components)
+    Ok((components, instructions))
 }
 
 fn glyph(id: usize, block: &[u8]) -> Glyph {
@@ -134,7 +151,8 @@ fn glyph(id: usize, block: &[u8]) -> Glyph {
         };
     };
     let description = if contours < 0 {
-        composite(&mut r).map(Description::Composite)
+        composite(&mut r)
+            .map(|(components, instructions)| Description::Composite(components, instructions))
     } else {
         simple(&mut r, contours).map(Description::Simple)
     };
@@ -192,7 +210,7 @@ fn each_composite(font: &Sfnt<'_>, check: fn(&[(u16, u16)]) -> Option<String>) -
     Ok(glyphs(font)?
         .iter()
         .filter_map(|glyph| match &glyph.description {
-            Some(Description::Composite(components)) => {
+            Some(Description::Composite(components, _)) => {
                 Some(format!("glyph {}: {}", glyph.id, check(components)?))
             }
             _ => None,
@@ -370,7 +388,7 @@ fn depths(children: &[Vec<usize>]) -> Vec<Option<u16>> {
 fn children(glyphs: &[Glyph], count: u16) -> Vec<Vec<usize>> {
     let mut children = vec![Vec::new(); usize::from(count)];
     for glyph in glyphs {
-        if let Some(Description::Composite(components)) = &glyph.description {
+        if let Some(Description::Composite(components, _)) = &glyph.description {
             children[glyph.id] = components
                 .iter()
                 .map(|&(_, component)| usize::from(component))
@@ -378,6 +396,70 @@ fn children(glyphs: &[Glyph], count: u16) -> Vec<Vec<usize>> {
         }
     }
     children
+}
+
+/// The glyphs, and how deep each glyph ID nests components, when every
+/// description is whole and no glyph is a component of itself.
+fn nesting(font: &Sfnt<'_>) -> Result<(Vec<Glyph>, Vec<u16>), Outcome> {
+    let glyphs = glyphs(font)?;
+    if let Some(cut) = glyphs.iter().find(|glyph| glyph.description.is_none()) {
+        return Err(Outcome::Undecided(format!(
+            "the description of glyph {} does not end inside its block",
+            cut.id
+        )));
+    }
+    let depths = depths(&children(&glyphs, font.num_glyphs()?))
+        .into_iter()
+        .collect::<Option<Vec<u16>>>()
+        .ok_or_else(|| Outcome::Undecided("the composite glyphs have a cycle".to_owned()))?;
+    Ok((glyphs, depths))
+}
+
+/// The largest of what the glyphs hold, as 'maxp' counts it.
+#[derive(Default)]
+pub(crate) struct Profile {
+    /// Of a glyph that is not composite.
+    pub points: usize,
+    pub contours: usize,
+    /// Of a composite glyph, with the outlines of its components.
+    pub composite_points: usize,
+    pub composite_contours: usize,
+    pub instructions: usize,
+    /// The components one composite glyph names.
+    pub component_elements: usize,
+}
+
+pub(crate) fn profile(font: &Sfnt<'_>) -> Result<Profile, Outcome> {
+    let (glyphs, depths) = nesting(font)?;
+    // The points and contours of each glyph ID. A glyph comes after its
+    // components in order of depth.
+    let mut outlines = vec![(0usize, 0usize); depths.len()];
+    let mut ordered: Vec<&Glyph> = glyphs.iter().collect();
+    ordered.sort_by_key(|glyph| depths[glyph.id]);
+    let mut profile = Profile::default();
+    for glyph in ordered {
+        profile.instructions = profile.instructions.max(glyph.instructions());
+        match &glyph.description {
+            Some(Description::Simple(simple)) => {
+                let outline = (simple.points.len(), simple.ends.len());
+                profile.points = profile.points.max(outline.0);
+                profile.contours = profile.contours.max(outline.1);
+                outlines[glyph.id] = outline;
+            }
+            Some(Description::Composite(components, _)) => {
+                let outline = components
+                    .iter()
+                    .filter_map(|&(_, component)| outlines.get(usize::from(component)))
+                    .fold((0, 0), |sum, part| (sum.0 + part.0, sum.1 + part.1));
+                profile.composite_points = profile.composite_points.max(outline.0);
+                profile.composite_contours = profile.composite_contours.max(outline.1);
+                profile.component_elements = profile.component_elements.max(components.len());
+                outlines[glyph.id] = outline;
+            }
+            None => {}
+        }
+    }
+    Ok(profile)
 }
 
 pub(crate) const COMPOSITE_ACYCLIC: Rule = Rule {
@@ -411,23 +493,9 @@ pub(crate) const MAX_COMPONENT_DEPTH: Rule = Rule {
     summary: "maxComponentDepth of 'maxp' is the deepest nesting of the composite glyphs.",
     quote: "The maxComponentDepth field in the 'maxp' table is set to indicate the maximum nesting depth across all composite glyphs in a font.",
     check: |font| {
-        let glyphs = glyphs(font)?;
+        let (_, depths) = nesting(font)?;
         let stated = u16_at(font.need(b"maxp", 32)?, 30);
-        if let Some(cut) = glyphs.iter().find(|glyph| glyph.description.is_none()) {
-            return Err(Outcome::Undecided(format!(
-                "the description of glyph {} does not end inside its block",
-                cut.id
-            )));
-        }
-        let depths = depths(&children(&glyphs, font.num_glyphs()?));
-        let Some(deepest) = depths
-            .iter()
-            .try_fold(0, |deepest: u16, depth| Some(deepest.max((*depth)?)))
-        else {
-            return Err(Outcome::Undecided(
-                "the composite glyphs have a cycle".to_owned(),
-            ));
-        };
+        let deepest = depths.into_iter().max().unwrap_or(0);
         Ok(if stated == deepest {
             Vec::new()
         } else {
