@@ -113,6 +113,87 @@ pub fn format6(language: u16) -> Vec<u8> {
     words(&[6, 12, language, 0x41, 1, 1])
 }
 
+/// A format 4 subtable that maps one character, with the closing segment.
+pub fn format4(language: u16) -> Vec<u8> {
+    words(&[
+        4, 32, language, 4, 4, 1, 0, 0x41, 0xFFFF, 0, 0x41, 0xFFFF, 0xFFC0, 1, 0, 0,
+    ])
+}
+
+/// A format 8, 12 or 13 subtable of `groups`: the first and last character
+/// codes and a glyph.
+pub fn grouped(format: u16, groups: &[(u32, u32, u32)]) -> Vec<u8> {
+    let bitmap = if format == 8 { 8192 } else { 0 };
+    let length = 16 + bitmap + 12 * groups.len();
+    let mut subtable = words(&[format, 0]);
+    subtable.extend(u32::try_from(length).unwrap().to_be_bytes());
+    subtable.extend([0; 4]);
+    subtable.resize(subtable.len() + bitmap, 0);
+    subtable.extend(u32::try_from(groups.len()).unwrap().to_be_bytes());
+    for (start, end, glyph) in groups {
+        for value in [start, end, glyph] {
+            subtable.extend(value.to_be_bytes());
+        }
+    }
+    subtable
+}
+
+/// A format 10 subtable that maps one character.
+pub fn format10() -> Vec<u8> {
+    let mut subtable = words(&[10, 0]);
+    for value in [22u32, 0, 0x1F600, 1] {
+        subtable.extend(value.to_be_bytes());
+    }
+    subtable.extend(words(&[1]));
+    subtable
+}
+
+fn u24(value: u32) -> [u8; 3] {
+    let [_, a, b, c] = value.to_be_bytes();
+    [a, b, c]
+}
+
+/// One variation selector of a format 14 subtable: the selector, the
+/// ranges of its Default UVS table (a first value and a count of further
+/// values) and the mappings of its Non-Default UVS table. An empty list
+/// leaves that table out.
+pub type Selector = (u32, Vec<(u32, u8)>, Vec<(u32, u16)>);
+
+pub fn format14(selectors: &[Selector]) -> Vec<u8> {
+    let mut records = Vec::new();
+    let mut data = Vec::new();
+    let start = 10 + 11 * selectors.len();
+    for (selector, ranges, mappings) in selectors {
+        records.extend(u24(*selector));
+        let mut offset = |empty: bool, data: &Vec<u8>| {
+            let at = if empty { 0 } else { start + data.len() };
+            records.extend(u32::try_from(at).unwrap().to_be_bytes());
+        };
+        offset(ranges.is_empty(), &data);
+        if !ranges.is_empty() {
+            data.extend(u32::try_from(ranges.len()).unwrap().to_be_bytes());
+            for (first, more) in ranges {
+                data.extend(u24(*first));
+                data.push(*more);
+            }
+        }
+        offset(mappings.is_empty(), &data);
+        if !mappings.is_empty() {
+            data.extend(u32::try_from(mappings.len()).unwrap().to_be_bytes());
+            for (value, glyph) in mappings {
+                data.extend(u24(*value));
+                data.extend(glyph.to_be_bytes());
+            }
+        }
+    }
+    let mut subtable = words(&[14]);
+    subtable.extend(u32::try_from(start + data.len()).unwrap().to_be_bytes());
+    subtable.extend(u32::try_from(selectors.len()).unwrap().to_be_bytes());
+    subtable.extend(records);
+    subtable.extend(data);
+    subtable
+}
+
 /// A `cmap` table with one subtable for each `(platform, encoding)`.
 pub fn cmap(records: &[(u16, u16, Vec<u8>)]) -> Vec<u8> {
     let mut table = words(&[0, u16::try_from(records.len()).unwrap()]);
@@ -155,6 +236,27 @@ pub fn name(version: u16, records: &[Name], language_tags: Option<u16>) -> Vec<u
         table.extend(string);
     }
     table
+}
+
+/// A version 1 `name` table whose language tags are the strings `tags`.
+pub fn name_tagged(records: &[Name], tags: &[Vec<u8>]) -> Vec<u8> {
+    let mut table = name(1, records, Some(u16::try_from(tags.len()).unwrap()));
+    let mut offset =
+        u16::try_from(records.iter().map(|record| record.4.len()).sum::<usize>()).unwrap();
+    for (i, tag) in tags.iter().enumerate() {
+        let length = u16::try_from(tag.len()).unwrap();
+        let at = 6 + 12 * records.len() + 2 + 4 * i;
+        put_u16(&mut table, at, length);
+        put_u16(&mut table, at + 2, offset);
+        offset += length;
+        table.extend(tag);
+    }
+    table
+}
+
+/// `text` in UTF-16BE.
+pub fn utf16(text: &str) -> Vec<u8> {
+    text.encode_utf16().flat_map(u16::to_be_bytes).collect()
 }
 
 pub fn good_names() -> Vec<Name> {
@@ -226,7 +328,7 @@ fn common() -> Tables {
     vec![
         (*b"OS/2", os2()),
         (*b"aaaa", vec![1, 2, 3, 4, 5]),
-        (*b"cmap", cmap(&[(0, 3, format6(0)), (3, 1, format6(0))])),
+        (*b"cmap", cmap(&[(0, 3, format4(0)), (3, 1, format4(0))])),
         (*b"head", head()),
         (*b"hhea", hhea()),
         (*b"hmtx", vec![0; 8]),
