@@ -1,10 +1,15 @@
 //! Rules of the chapter "The OpenType Font File" (`otff`).
 use crate::sfnt::{Sfnt, TableRecord, checksum};
-use crate::{Outcome, Requirement, Rule};
+use crate::{Document, Outcome, Requirement, Rule, Source};
 
-const CHAPTER_DIRECTORY: &str = "OpenType specification, The OpenType Font File, Table Directory";
-const CHAPTER_CHECKSUMS: &str =
-    "OpenType specification, The OpenType Font File, Calculating Checksums";
+const CHAPTER_DIRECTORY: Source = Source {
+    document: Document::OpenType,
+    section: "The OpenType Font File, Table Directory",
+};
+const CHAPTER_CHECKSUMS: Source = Source {
+    document: Document::OpenType,
+    section: "The OpenType Font File, Calculating Checksums",
+};
 
 /// Where `checksumAdjustment` starts in the `head` table.
 const ADJUSTMENT: usize = 8;
@@ -16,6 +21,28 @@ fn outcome(failures: Vec<String>) -> Outcome {
         Outcome::Fail(failures)
     }
 }
+
+pub(crate) const VERSION: Rule = Rule {
+    id: "sfnt/version",
+    source: CHAPTER_DIRECTORY,
+    requirement: Requirement::Should,
+    summary: "sfntVersion should be 0x00010000 in a font with TrueType outlines and 'OTTO' in a font with CFF data.",
+    check: |font| {
+        let tag = font.version.to_be_bytes();
+        let has = |tag| font.record(tag).is_some();
+        let found = match &tag {
+            b"OTTO" => "'OTTO'".to_owned(),
+            _ => format!("0x{:08X}", font.version),
+        };
+        let failure = match &tag {
+            [0, 1, 0, 0] if has(b"CFF ") || has(b"CFF2") => "the font has CFF data",
+            b"OTTO" if has(b"glyf") => "the font has TrueType outlines",
+            [0, 1, 0, 0] | b"OTTO" => return Outcome::Pass,
+            _ => "the specification defines 0x00010000 and 'OTTO'",
+        };
+        Outcome::Fail(vec![format!("sfntVersion is {found}; {failure}")])
+    },
+};
 
 pub(crate) const TABLE_RECORDS_SORTED: Rule = Rule {
     id: "sfnt/table-records-sorted",

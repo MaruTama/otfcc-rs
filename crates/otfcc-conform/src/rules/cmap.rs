@@ -1,5 +1,5 @@
 //! Rules of the `cmap` chapter.
-use crate::{Outcome, Requirement, Rule};
+use crate::{Document, Outcome, Requirement, Rule, Source};
 use otfcc_binary::{FontReader, ReadError};
 
 /// The `language` field of the subtable at `offset`. Format 14 has no such
@@ -50,7 +50,10 @@ fn describe((platform, encoding, language): Key) -> String {
 
 pub(crate) const ENCODING_RECORDS_SORTED: Rule = Rule {
     id: "cmap/encoding-records-sorted",
-    source: "OpenType specification, cmap, Encoding records and encodings",
+    source: Source {
+        document: Document::OpenType,
+        section: "cmap, Encoding records and encodings",
+    },
     requirement: Requirement::Must,
     summary: "The encoding records must be sorted by platform ID, then encoding ID, then the subtable's language, and each combination may appear only once.",
     check: |font| {

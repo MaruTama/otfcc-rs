@@ -9,6 +9,7 @@
 //! reader it checks would agree with that reader's mistakes.
 #![forbid(unsafe_code)]
 
+mod cff;
 mod rules;
 mod sfnt;
 
@@ -26,13 +27,52 @@ pub enum Requirement {
     Defined,
 }
 
-/// One rule of the specification.
+/// A document that says what a font file holds.
+///
+/// The OpenType specification leaves the inside of some tables to other
+/// documents: the `CFF ` table is "structured according to" Adobe's
+/// technical note 5176. A rule belongs to the document whose text it
+/// states, whichever table it reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Document {
+    /// The OpenType specification.
+    OpenType,
+    /// Adobe Technical Note #5176, "The Compact Font Format Specification".
+    AdobeCff,
+}
+
+impl Document {
+    /// The name the command line knows the document by.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::OpenType => "opentype",
+            Self::AdobeCff => "adobe-5176",
+        }
+    }
+
+    /// The document's title.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::OpenType => "OpenType specification",
+            Self::AdobeCff => "Adobe Technical Note #5176",
+        }
+    }
+}
+
+/// Where a rule is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Source {
+    pub document: Document,
+    /// The chapter and section, as the document titles them.
+    pub section: &'static str,
+}
+
+/// One rule of a specification.
 #[derive(Debug)]
 pub struct Rule {
-    /// A stable name, `table/what`.
+    /// A stable name, `structure/what`.
     pub id: &'static str,
-    /// Where the rule is written.
-    pub source: &'static str,
+    pub source: Source,
     pub requirement: Requirement,
     /// The rule, in one sentence.
     pub summary: &'static str,
@@ -60,6 +100,7 @@ pub struct RuleResult {
 
 /// Every rule [`check`] applies, in the order it reports them.
 pub static RULES: &[Rule] = &[
+    rules::sfnt::VERSION,
     rules::sfnt::TABLE_RECORDS_SORTED,
     rules::sfnt::TABLE_TAGS_UNIQUE,
     rules::sfnt::TABLE_IN_FILE,
@@ -69,6 +110,10 @@ pub static RULES: &[Rule] = &[
     rules::sfnt::TABLE_CHECKSUM,
     rules::sfnt::CHECKSUM_ADJUSTMENT,
     rules::cmap::ENCODING_RECORDS_SORTED,
+    rules::cff::NAME_INDEX_ONE_FONT,
+    rules::cff::OFFSIZE_RANGE,
+    rules::cff::INDEX_FIRST_OFFSET,
+    rules::cff::INDEX_OFFSETS_ASCENDING,
 ];
 
 /// Applies every rule in [`RULES`] to the font in `data`.

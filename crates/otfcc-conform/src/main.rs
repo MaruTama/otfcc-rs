@@ -1,14 +1,57 @@
-//! `otfcc-conform FONT...`: prints every rule each font breaks.
+//! `otfcc-conform [--document NAME] FONT...`: prints every rule each font
+//! breaks, or only the rules of one document. `otfcc-conform --rules` lists
+//! the rules and where each is written.
 //!
 //! Exits with 1 when a font breaks a rule, and with 2 when a file cannot be
 //! read or is not a single font.
-use otfcc_conform::{Outcome, Requirement, check};
+use otfcc_conform::{Outcome, RULES, Requirement, check};
 use std::process::ExitCode;
 
+const USAGE: &str = "usage: otfcc-conform [--document NAME] FONT...\n       otfcc-conform --rules";
+
+fn level(requirement: Requirement) -> &'static str {
+    match requirement {
+        Requirement::Must => "must",
+        Requirement::Should => "should",
+        Requirement::Defined => "defined",
+    }
+}
+
 fn main() -> ExitCode {
-    let paths: Vec<String> = std::env::args().skip(1).collect();
+    let mut paths = Vec::new();
+    let mut document = None;
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--rules" => {
+                for rule in RULES {
+                    println!(
+                        "{} ({}): {}\n    {}, {}",
+                        rule.id,
+                        level(rule.requirement),
+                        rule.summary,
+                        rule.source.document.title(),
+                        rule.source.section
+                    );
+                }
+                return ExitCode::SUCCESS;
+            }
+            "--document" => {
+                let name = args.next();
+                if !RULES
+                    .iter()
+                    .any(|rule| Some(rule.source.document.name()) == name.as_deref())
+                {
+                    eprintln!("--document takes one of: opentype, adobe-5176");
+                    return ExitCode::from(2);
+                }
+                document = name;
+            }
+            _ => paths.push(arg),
+        }
+    }
     if paths.is_empty() {
-        eprintln!("usage: otfcc-conform FONT...");
+        eprintln!("{USAGE}");
         return ExitCode::from(2);
     }
     let (mut failed, mut unreadable) = (0usize, 0usize);
@@ -26,11 +69,13 @@ fn main() -> ExitCode {
         };
         let mut broke_a_rule = false;
         for result in results {
-            let level = match result.rule.requirement {
-                Requirement::Must => "must",
-                Requirement::Should => "should",
-                Requirement::Defined => "defined",
-            };
+            if document
+                .as_deref()
+                .is_some_and(|name| name != result.rule.source.document.name())
+            {
+                continue;
+            }
+            let level = level(result.rule.requirement);
             match result.outcome {
                 Outcome::Pass | Outcome::NotApplicable(_) => {}
                 Outcome::Undecided(why) => {

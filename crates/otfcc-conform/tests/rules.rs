@@ -2,7 +2,7 @@
 //! passes on the font it was broken from.
 #![allow(clippy::unwrap_used)]
 
-use otfcc_conform::{ContainerError, Outcome, check};
+use otfcc_conform::{ContainerError, Document, Outcome, RULES, check};
 
 fn u16_at(font: &[u8], at: usize) -> u16 {
     u16::from_be_bytes([font[at], font[at + 1]])
@@ -65,10 +65,15 @@ fn fix_checksums(font: &mut [u8]) {
 /// A font of `tables`, laid out in the order given, with every derived value
 /// correct.
 fn build(tables: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
+    build_as(&[0, 1, 0, 0], tables)
+}
+
+/// [`build`], with `version` as the font's `sfntVersion`.
+fn build_as(version: &[u8; 4], tables: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
     let count = u16::try_from(tables.len()).unwrap();
     let entry_selector = u16::try_from(count.ilog2()).unwrap();
     let search_range = (1u16 << entry_selector) * 16;
-    let mut font = vec![0, 1, 0, 0];
+    let mut font = version.to_vec();
     for value in [
         count,
         search_range,
@@ -161,7 +166,12 @@ fn outcome(font: &[u8], id: &str) -> Outcome {
 #[test]
 fn a_correct_font_passes_every_rule() {
     for result in check(&good_font()).unwrap() {
-        assert_eq!(result.outcome, Outcome::Pass, "{}", result.rule.id);
+        let expected = if result.rule.id.starts_with("cff/") {
+            Outcome::NotApplicable("the font has no 'CFF ' table")
+        } else {
+            Outcome::Pass
+        };
+        assert_eq!(result.outcome, expected, "{}", result.rule.id);
     }
 }
 
@@ -301,4 +311,164 @@ fn a_file_that_ends_inside_its_directory_is_an_error() {
     let mut font = good_font();
     font.truncate(40);
     assert_eq!(check(&font).unwrap_err(), ContainerError::Truncated);
+}
+
+/// A CFF INDEX of `objects`, with one-byte offsets.
+fn index(objects: &[&[u8]]) -> Vec<u8> {
+    let mut index = u16::try_from(objects.len()).unwrap().to_be_bytes().to_vec();
+    if objects.is_empty() {
+        return index;
+    }
+    index.push(1);
+    let mut offset = 1u8;
+    index.push(offset);
+    for object in objects {
+        offset += u8::try_from(object.len()).unwrap();
+        index.push(offset);
+    }
+    index.extend(objects.concat());
+    index
+}
+
+/// A `CFF ` table: the header, then the Name, Top DICT, String and Global
+/// Subr INDEXes.
+fn cff(indexes: [Vec<u8>; 4]) -> Vec<u8> {
+    [vec![1, 0, 4, 1], indexes.concat()].concat()
+}
+
+fn good_cff_indexes() -> [Vec<u8>; 4] {
+    [
+        index(&[b"Font"]),
+        index(&[&[0x8B, 0x11], &[0x8B, 0x0F]]),
+        index(&[b"one", b"two"]),
+        index(&[]),
+    ]
+}
+
+fn font_with_cff(cff: Vec<u8>) -> Vec<u8> {
+    build_as(b"OTTO", &[(b"CFF ", cff), (b"head", head())])
+}
+
+#[test]
+fn every_rule_has_its_own_id() {
+    let mut ids: Vec<_> = RULES.iter().map(|rule| rule.id).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), RULES.len());
+}
+
+#[test]
+fn a_rule_names_the_document_it_comes_from() {
+    let document = |id| {
+        RULES
+            .iter()
+            .find(|rule| rule.id == id)
+            .unwrap()
+            .source
+            .document
+    };
+    assert_eq!(document("cff/name-index-one-font"), Document::OpenType);
+    assert_eq!(document("cff/index-first-offset"), Document::AdobeCff);
+}
+
+#[test]
+fn a_correct_cff_font_passes_every_rule() {
+    for result in check(&font_with_cff(cff(good_cff_indexes()))).unwrap() {
+        let expected = match result.rule.id {
+            "cmap/encoding-records-sorted" => {
+                Outcome::NotApplicable("the font has no 'cmap' table")
+            }
+            _ => Outcome::Pass,
+        };
+        assert_eq!(result.outcome, expected, "{}", result.rule.id);
+    }
+}
+
+#[test]
+fn a_cff_font_with_the_truetype_version_fails() {
+    let font = build(&[(b"CFF ", cff(good_cff_indexes())), (b"head", head())]);
+    assert_eq!(failures(&font), ["sfnt/version"]);
+}
+
+#[test]
+fn a_truetype_font_with_the_cff_version_fails() {
+    let font = build_as(b"OTTO", &[(b"glyf", vec![0; 4]), (b"head", head())]);
+    assert_eq!(failures(&font), ["sfnt/version"]);
+}
+
+#[test]
+fn apples_version_tag_fails() {
+    let font = build_as(b"true", &[(b"glyf", vec![0; 4]), (b"head", head())]);
+    assert_eq!(failures(&font), ["sfnt/version"]);
+}
+
+#[test]
+fn two_names_in_the_name_index_fail() {
+    let mut indexes = good_cff_indexes();
+    indexes[0] = index(&[b"Font", b"Other"]);
+    assert_eq!(
+        failures(&font_with_cff(cff(indexes))),
+        ["cff/name-index-one-font"]
+    );
+}
+
+#[test]
+fn a_header_offsize_of_zero_fails() {
+    let mut table = cff(good_cff_indexes());
+    table[3] = 0;
+    assert_eq!(failures(&font_with_cff(table)), ["cff/offsize-range"]);
+}
+
+#[test]
+fn an_index_offsize_of_five_fails() {
+    let mut indexes = good_cff_indexes();
+    indexes[2][2] = 5;
+    assert_eq!(
+        failures(&font_with_cff(cff(indexes))),
+        ["cff/offsize-range"]
+    );
+}
+
+#[test]
+fn a_first_offset_that_is_not_one_fails() {
+    let mut indexes = good_cff_indexes();
+    indexes[0][3] = 2;
+    assert_eq!(
+        failures(&font_with_cff(cff(indexes))),
+        ["cff/index-first-offset"]
+    );
+}
+
+#[test]
+fn offsets_that_decrease_fail() {
+    let mut indexes = good_cff_indexes();
+    indexes[1][4] = 6;
+    assert_eq!(
+        failures(&font_with_cff(cff(indexes))),
+        ["cff/index-offsets-ascending"]
+    );
+}
+
+#[test]
+fn a_cff_table_that_ends_inside_an_index_is_undecided() {
+    let mut table = cff(good_cff_indexes());
+    table.truncate(8);
+    let font = font_with_cff(table);
+    for id in ["cff/index-first-offset", "cff/index-offsets-ascending"] {
+        assert!(matches!(outcome(&font, id), Outcome::Undecided(_)), "{id}");
+    }
+}
+
+#[test]
+fn a_font_without_cff_has_no_index_to_check() {
+    for id in [
+        "cff/name-index-one-font",
+        "cff/offsize-range",
+        "cff/index-first-offset",
+    ] {
+        assert!(
+            matches!(outcome(&good_font(), id), Outcome::NotApplicable(_)),
+            "{id}"
+        );
+    }
 }

@@ -40,6 +40,7 @@ impl TableRecord {
 #[derive(Debug)]
 pub(crate) struct Sfnt<'a> {
     pub data: &'a [u8],
+    pub version: u32,
     pub search_range: u16,
     pub entry_selector: u16,
     pub range_shift: u16,
@@ -50,7 +51,8 @@ impl<'a> Sfnt<'a> {
     pub fn parse(data: &'a [u8]) -> Result<Self, ContainerError> {
         let mut r = FontReader::new(data);
         let truncated = |_| ContainerError::Truncated;
-        match r.bytes(4).map_err(truncated)? {
+        let version = r.u32().map_err(truncated)?;
+        match &version.to_be_bytes() {
             b"ttcf" => return Err(ContainerError::Unsupported("font collection")),
             b"wOFF" => return Err(ContainerError::Unsupported("WOFF")),
             b"wOF2" => return Err(ContainerError::Unsupported("WOFF2")),
@@ -72,6 +74,7 @@ impl<'a> Sfnt<'a> {
         }
         Ok(Sfnt {
             data,
+            version,
             search_range,
             entry_selector,
             range_shift,
