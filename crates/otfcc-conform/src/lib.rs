@@ -63,9 +63,16 @@ impl Document {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Source {
     pub document: Document,
-    /// The chapter and section, as the document titles them.
+    /// The chapter, by the name `fetch_spec.py` fetches it under: `otff`,
+    /// `cmap`, `adobe:5176`.
+    pub chapter: &'static str,
+    /// The section, as the document titles it.
     pub section: &'static str,
 }
+
+/// What a rule's check returns: a message for each place the font breaks
+/// the rule, or the outcome when the check could not be made.
+type Checked = Result<Vec<String>, Outcome>;
 
 /// One rule of a specification.
 #[derive(Debug)]
@@ -76,7 +83,10 @@ pub struct Rule {
     pub requirement: Requirement,
     /// The rule, in one sentence.
     pub summary: &'static str,
-    check: fn(&Sfnt<'_>) -> Outcome,
+    /// Words of the document that state the rule, as the document has them.
+    /// `scripts/conform-coverage.py` looks for them in the chapter.
+    pub quote: &'static str,
+    check: fn(&Sfnt<'_>) -> Checked,
 }
 
 /// What a rule found in one font.
@@ -86,7 +96,7 @@ pub enum Outcome {
     /// The font breaks the rule: one message for each place it does.
     Fail(Vec<String>),
     /// The rule says nothing about this font, and why.
-    NotApplicable(&'static str),
+    NotApplicable(String),
     /// The font is too damaged where the rule looks to say either way.
     Undecided(String),
 }
@@ -101,6 +111,9 @@ pub struct RuleResult {
 /// Every rule [`check`] applies, in the order it reports them.
 pub static RULES: &[Rule] = &[
     rules::sfnt::VERSION,
+    rules::sfnt::TAG_BYTES,
+    rules::sfnt::TAG_PADDING,
+    rules::sfnt::REQUIRED_TABLES,
     rules::sfnt::TABLE_RECORDS_SORTED,
     rules::sfnt::TABLE_TAGS_UNIQUE,
     rules::sfnt::TABLE_IN_FILE,
@@ -109,8 +122,35 @@ pub static RULES: &[Rule] = &[
     rules::sfnt::SEARCH_FIELDS,
     rules::sfnt::TABLE_CHECKSUM,
     rules::sfnt::CHECKSUM_ADJUSTMENT,
+    rules::head::VERSION,
+    rules::head::MAGIC_NUMBER,
+    rules::head::FLAGS_RESERVED,
+    rules::head::FLAGS_UNUSED,
+    rules::head::UNITS_PER_EM,
+    rules::head::MAC_STYLE_RESERVED,
+    rules::head::MAC_STYLE_AGREES,
+    rules::head::INDEX_TO_LOC_FORMAT,
+    rules::head::GLYPH_DATA_FORMAT,
+    rules::metrics::HHEA_VERSION,
+    rules::metrics::HHEA_RESERVED_ZERO,
+    rules::metrics::METRIC_DATA_FORMAT,
+    rules::metrics::HMTX_LENGTH,
+    rules::metrics::MAXP_VERSION_MATCHES_OUTLINES,
+    rules::loca::OFFSETS_ASCENDING,
+    rules::loca::LENGTH,
+    rules::loca::OFFSETS_IN_GLYF,
+    rules::post::VERSION_WITH_CFF,
+    rules::post::NUM_GLYPHS_MATCHES_MAXP,
+    rules::post::GLYPH_NAME_LENGTH,
+    rules::name::RECORDS_SORTED,
+    rules::name::VERSION_0_LANGUAGE_IDS,
+    rules::name::LANGUAGE_TAG_RANGE,
+    rules::name::STRINGS_IN_TABLE,
+    rules::name::UNICODE_UTF16,
     rules::cmap::ENCODING_RECORDS_SORTED,
     rules::cff::NAME_INDEX_ONE_FONT,
+    rules::cff::CHARSTRING_TYPE_2,
+    rules::cff::NUM_GLYPHS_MATCHES_CHARSTRINGS,
     rules::cff::OFFSIZE_RANGE,
     rules::cff::INDEX_FIRST_OFFSET,
     rules::cff::INDEX_OFFSETS_ASCENDING,
@@ -129,7 +169,11 @@ pub fn check(data: &[u8]) -> Result<Vec<RuleResult>, ContainerError> {
         .iter()
         .map(|rule| RuleResult {
             rule,
-            outcome: (rule.check)(&font),
+            outcome: match (rule.check)(&font) {
+                Ok(failures) if failures.is_empty() => Outcome::Pass,
+                Ok(failures) => Outcome::Fail(failures),
+                Err(outcome) => outcome,
+            },
         })
         .collect())
 }
