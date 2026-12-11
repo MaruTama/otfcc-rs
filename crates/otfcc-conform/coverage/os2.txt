@@ -93,3 +93,6 @@ e829c07517b3 prose     When used with other optical-size-variant fonts within a
 3228e4ba30fc prose     If a variable font supports 'opsz' as an
 f2caebf80397 judgment  To have variable line metrics in a variable
 49e5058570bd elsewhere Hence, when bit 8 is set, name IDs
+fe3eb322b4dc judgment  9 – 15 | | Reserved for Alternate
+9980ab2e5986 judgment  22 – 28 | | Reserved for Alternate
+a975e481a1c4 judgment  32 – 47 | | Reserved for OEM |

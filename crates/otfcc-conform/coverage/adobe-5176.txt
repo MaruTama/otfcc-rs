@@ -39,3 +39,4 @@ b5f41ce49260 elsewhere 12 6 0c 06 CharstringType 12 27 0c
 91cd342a75c2 elsewhere 12 8 0c 08 StrokeWidth 12 29 0c
 8826d7cc1bb6 elsewhere 12 18 0c 12 ExpansionFactor 12 39– 0c
 0f33740f93a3 prose     • Section 15, Private DICT Data – added
+a9fa0c8e206c elsewhere no Encoding operator will be present and the

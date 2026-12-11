@@ -250,5 +250,9 @@ fn tables_that_overlap_fail() {
     put_u32(&mut font, hmtx, hhea);
     assert_ne!(from, hhea);
     fix_checksums(&mut font);
-    assert_eq!(failures(&font), ["sfnt/tables-overlap"]);
+    // The advance widths are now what 'hhea' starts with.
+    assert_eq!(
+        failures(&font),
+        ["sfnt/tables-overlap", "hhea/advance-width-max"]
+    );
 }

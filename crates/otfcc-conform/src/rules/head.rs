@@ -1,4 +1,5 @@
 //! Rules of the `head` chapter.
+use crate::rules::glyf;
 use crate::sfnt::{u16_at, u32_at};
 use crate::{Document, Outcome, Requirement, Rule, Source};
 
@@ -47,6 +48,30 @@ pub(crate) const MAGIC_NUMBER: Rule = Rule {
         Ok(when(
             magic != 0x5F0F_3CF5,
             format!("magicNumber is 0x{magic:08X}"),
+        ))
+    },
+};
+
+pub(crate) const BOUNDING_BOX: Rule = Rule {
+    id: "head/bounding-box",
+    source: HEAD,
+    requirement: Requirement::Should,
+    summary: "xMin, yMin, xMax and yMax should be the bounding box of the glyphs that have contours.",
+    quote: "The bounding box values should be computed using only glyphs that have contours.",
+    check: |font| {
+        let head = font.need(b"head", LEN)?;
+        let boxes = glyf::boxes(font)?;
+        let side = |at: usize| boxes.iter().map(move |(_, bounds)| bounds[at]);
+        let (Some(x_min), Some(y_min), Some(x_max), Some(y_max)) =
+            (side(0).min(), side(1).min(), side(2).max(), side(3).max())
+        else {
+            return Err(Outcome::NotApplicable("no glyph has contours".to_owned()));
+        };
+        let glyphs = [x_min, y_min, x_max, y_max];
+        let found = [36, 38, 40, 42].map(|at| u16_at(head, at).cast_signed());
+        Ok(when(
+            found != glyphs,
+            format!("'head' has {found:?}, and the glyphs give {glyphs:?}"),
         ))
     },
 };

@@ -83,7 +83,7 @@ fn two_embedding_permissions_fail_from_version_3() {
 fn a_size_that_is_not_positive_fails() {
     assert_eq!(breaks(4, |os2| put_u16(os2, 12, 0)), ["os2/sizes-positive"]);
     assert_eq!(
-        breaks(4, |os2| put_u16(os2, 26, 0xFFFF)),
+        breaks(4, |os2| put_u16(os2, 12, 0xFFFF)),
         ["os2/sizes-positive"]
     );
 }
@@ -207,4 +207,106 @@ fn post_version_2_5_fails_as_deprecated() {
         }),
         ["post/version-deprecated"]
     );
+}
+
+#[test]
+fn a_strikeout_size_that_is_not_the_underline_thickness_fails() {
+    assert_eq!(
+        truetype_breaks(b"post", |post| put_u16(post, 10, 49)),
+        ["os2/strikeout-matches-underline"]
+    );
+}
+
+/// A format 12 subtable of one supplementary character.
+fn supplementary() -> Vec<u8> {
+    grouped(12, &[(0x1F600, 0x1F600, 1)])
+}
+
+/// What a font breaks with the subtables `records` and an `OS/2` table of
+/// `version`, changed.
+fn cmap_breaks(
+    records: &[(u16, u16, Vec<u8>)],
+    version: u16,
+    change: impl FnOnce(&mut Vec<u8>),
+) -> Vec<&'static str> {
+    let mut tables = truetype();
+    *table(&mut tables, b"cmap") = cmap(records);
+    let os2 = table(&mut tables, b"OS/2");
+    set_os2_version(os2, version);
+    change(os2);
+    failures(&truetype_font(tables))
+}
+
+#[test]
+fn a_last_character_index_below_0xffff_with_supplementary_characters_fails() {
+    let records = [
+        (3, 1, format4(0)),
+        (
+            3,
+            10,
+            grouped(12, &[(0x41, 0x41, 1), (0x1F600, 0x1F600, 1)]),
+        ),
+    ];
+    assert_eq!(
+        cmap_breaks(&records, 0, |os2| put_u16(os2, 66, 0x41)),
+        ["os2/last-char-index-supplementary"]
+    );
+    assert_eq!(
+        cmap_breaks(&[(3, 1, format4(0))], 0, |os2| put_u16(os2, 66, 0x41)),
+        NONE
+    );
+}
+
+#[test]
+fn a_first_character_index_below_0xffff_with_only_supplementary_characters_fails() {
+    let records = [(0, 4, supplementary())];
+    assert_eq!(
+        cmap_breaks(&records, 0, |os2| put_u16(os2, 64, 0x20)),
+        ["os2/first-char-index-supplementary"]
+    );
+    assert_eq!(
+        cmap_breaks(&records, 0, |os2| put_u16(os2, 64, 0xFFFF)),
+        NONE
+    );
+}
+
+/// What a symbol font breaks: its Windows subtable and name are of
+/// encoding 0.
+fn symbol_breaks(change: impl FnOnce(&mut Vec<u8>)) -> Vec<&'static str> {
+    let mut tables = truetype();
+    *table(&mut tables, b"cmap") = cmap(&[(3, 0, format4(0))]);
+    *table(&mut tables, b"name") = name(0, &[(3, 0, 0x409, 1, utf16("A"))], None);
+    let os2 = table(&mut tables, b"OS/2");
+    set_os2_version(os2, 1);
+    change(os2);
+    failures(&truetype_font(tables))
+}
+
+#[test]
+fn a_symbol_font_without_the_symbol_code_page_bit_fails() {
+    assert_eq!(symbol_breaks(|_| {}), ["os2/symbol-code-page-bit"]);
+    assert_eq!(symbol_breaks(|os2| put_u32(os2, 78, 1 << 31)), NONE);
+}
+
+#[test]
+fn a_height_of_a_letter_the_font_lacks_fails() {
+    for at in [86, 88] {
+        assert_eq!(
+            breaks(2, |os2| put_u16(os2, at, 500)),
+            ["os2/heights-without-letters"],
+            "the field at {at}"
+        );
+    }
+}
+
+#[test]
+fn a_height_of_a_letter_the_font_has_passes() {
+    for (at, letter) in [(86, 0x78), (88, 0x48)] {
+        let records = [(0, 3, format4_of(0, letter)), (3, 1, format4_of(0, letter))];
+        assert_eq!(
+            cmap_breaks(&records, 2, |os2| put_u16(os2, at, 500)),
+            NONE,
+            "the field at {at}"
+        );
+    }
 }

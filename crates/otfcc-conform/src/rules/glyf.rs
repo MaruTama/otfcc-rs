@@ -165,6 +165,15 @@ fn glyphs(font: &Sfnt<'_>) -> Result<Vec<Glyph>, Outcome> {
         .collect())
 }
 
+/// The bounding box in the header of each glyph that has contours.
+pub(crate) fn boxes(font: &Sfnt<'_>) -> Result<Vec<(usize, [i16; 4])>, Outcome> {
+    Ok(glyphs(font)?
+        .iter()
+        .filter(|glyph| glyph.contours != 0)
+        .map(|glyph| (glyph.id, glyph.bounds))
+        .collect())
+}
+
 /// What `check` finds in each simple glyph.
 fn each_simple(font: &Sfnt<'_>, check: fn(&Glyph, &Simple) -> Option<String>) -> Checked {
     Ok(glyphs(font)?

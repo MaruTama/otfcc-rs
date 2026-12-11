@@ -1,5 +1,5 @@
 //! Rules of the `hhea`, `hmtx` and `maxp` chapters.
-use crate::rules::loca;
+use crate::rules::{glyf, loca};
 use crate::sfnt::{Sfnt, u16_at, u32_at};
 use crate::{Document, Outcome, Requirement, Rule, Source};
 
@@ -57,6 +57,137 @@ pub(crate) const METRIC_DATA_FORMAT: Rule = Rule {
             Vec::new()
         } else {
             vec![format!("metricDataFormat is {format}")]
+        })
+    },
+};
+
+/// The advance width and the left side bearing 'hmtx' gives each glyph.
+fn horizontal(font: &Sfnt<'_>) -> Result<Vec<(u16, i16)>, Outcome> {
+    let metrics = usize::from(u16_at(font.need(b"hhea", HHEA_LEN)?, 34));
+    let glyphs = usize::from(font.num_glyphs()?);
+    let hmtx = font.need(b"hmtx", 0)?;
+    if metrics == 0 || metrics > glyphs || hmtx.len() < 2 * (metrics + glyphs) {
+        return Err(Outcome::Undecided(
+            "'hmtx' does not hold the metrics of every glyph".to_owned(),
+        ));
+    }
+    Ok((0..glyphs)
+        .map(|glyph| {
+            let (advance, lsb) = if glyph < metrics {
+                (4 * glyph, 4 * glyph + 2)
+            } else {
+                (4 * (metrics - 1), 2 * (metrics + glyph))
+            };
+            (u16_at(hmtx, advance), u16_at(hmtx, lsb).cast_signed())
+        })
+        .collect())
+}
+
+/// The advance width of a glyph, its left side bearing, and the width of
+/// the bounding box in its header.
+type Extent = (i32, i32, i32);
+
+/// The extent of each glyph that has contours.
+fn extents(font: &Sfnt<'_>) -> Result<Vec<Extent>, Outcome> {
+    let boxes = glyf::boxes(font)?;
+    let horizontal = horizontal(font)?;
+    if boxes.is_empty() {
+        return Err(Outcome::NotApplicable("no glyph has contours".to_owned()));
+    }
+    Ok(boxes
+        .iter()
+        .filter_map(|&(glyph, bounds)| {
+            let &(advance, lsb) = horizontal.get(glyph)?;
+            Some((
+                i32::from(advance),
+                i32::from(lsb),
+                i32::from(bounds[2]) - i32::from(bounds[0]),
+            ))
+        })
+        .collect())
+}
+
+/// Whether the field of 'hhea' at `at` is what `of` gives from the glyphs
+/// that have contours.
+fn derived(
+    font: &Sfnt<'_>,
+    name: &str,
+    at: usize,
+    of: fn(&[Extent]) -> Option<i32>,
+) -> Result<Vec<String>, Outcome> {
+    let found = i32::from(u16_at(font.need(b"hhea", HHEA_LEN)?, at).cast_signed());
+    let expected = of(&extents(font)?);
+    Ok(if expected == Some(found) {
+        Vec::new()
+    } else {
+        vec![format!(
+            "{name} is {found}, and the glyphs give {}",
+            expected.map_or_else(|| "nothing".to_owned(), |value| value.to_string())
+        )]
+    })
+}
+
+pub(crate) const ADVANCE_WIDTH_MAX: Rule = Rule {
+    id: "hhea/advance-width-max",
+    source: HHEA,
+    requirement: Requirement::Defined,
+    summary: "advanceWidthMax is the largest advance width of 'hmtx'.",
+    quote: "Maximum advance width value in 'hmtx' table.",
+    check: |font| {
+        let found = u16_at(font.need(b"hhea", HHEA_LEN)?, 10);
+        let largest = horizontal(font)?
+            .iter()
+            .map(|&(advance, _)| advance)
+            .max()
+            .unwrap_or(0);
+        Ok(if found == largest {
+            Vec::new()
+        } else {
+            vec![format!(
+                "advanceWidthMax is {found}, and the largest advance width is {largest}"
+            )]
+        })
+    },
+};
+
+pub(crate) const MIN_LEFT_SIDE_BEARING: Rule = Rule {
+    id: "hhea/min-left-side-bearing",
+    source: HHEA,
+    requirement: Requirement::Defined,
+    summary: "minLeftSideBearing is the smallest left side bearing of the glyphs that have contours.",
+    quote: "Minimum left sidebearing value in 'hmtx' table for glyphs with contours (empty glyphs should be ignored).",
+    check: |font| {
+        derived(font, "minLeftSideBearing", 12, |glyphs| {
+            glyphs.iter().map(|&(_, lsb, _)| lsb).min()
+        })
+    },
+};
+
+pub(crate) const MIN_RIGHT_SIDE_BEARING: Rule = Rule {
+    id: "hhea/min-right-side-bearing",
+    source: HHEA,
+    requirement: Requirement::Defined,
+    summary: "minRightSideBearing is the smallest of the advance width less the left side bearing and the width of the bounding box, over the glyphs that have contours.",
+    quote: "calculated as min(aw - (lsb + xMax - xMin)) for glyphs with contours (empty glyphs should be ignored).",
+    check: |font| {
+        derived(font, "minRightSideBearing", 14, |glyphs| {
+            glyphs
+                .iter()
+                .map(|&(advance, lsb, width)| advance - (lsb + width))
+                .min()
+        })
+    },
+};
+
+pub(crate) const X_MAX_EXTENT: Rule = Rule {
+    id: "hhea/x-max-extent",
+    source: HHEA,
+    requirement: Requirement::Defined,
+    summary: "xMaxExtent is the largest of the left side bearing plus the width of the bounding box, over the glyphs that have contours.",
+    quote: "Max(lsb + (xMax - xMin)).",
+    check: |font| {
+        derived(font, "xMaxExtent", 16, |glyphs| {
+            glyphs.iter().map(|&(_, lsb, width)| lsb + width).max()
         })
     },
 };

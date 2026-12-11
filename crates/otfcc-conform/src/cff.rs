@@ -18,6 +18,7 @@ pub(crate) const CHARSET: Operator = (15, None);
 pub(crate) const PRIVATE: Operator = (18, None);
 pub(crate) const SYNTHETIC_BASE: Operator = (12, Some(20));
 pub(crate) const ROS: Operator = (12, Some(30));
+pub(crate) const ENCODING: Operator = (16, None);
 pub(crate) const FD_ARRAY: Operator = (12, Some(36));
 pub(crate) const FD_SELECT: Operator = (12, Some(37));
 
@@ -295,6 +296,18 @@ fn read_index(
 /// Reads a DICT by the technical note's Table 3: operands, then the
 /// operator they belong to.
 pub(crate) fn read_dict(dict: &[u8]) -> Result<Vec<Entry>, DictError> {
+    read(dict, &mut false)
+}
+
+/// Whether a real number of a DICT has the nibble 0xd, which Table 5
+/// reserves.
+pub(crate) fn has_reserved_nibble(dict: &[u8]) -> bool {
+    let mut found = false;
+    let _ = read(dict, &mut found);
+    found
+}
+
+fn read(dict: &[u8], reserved_nibble: &mut bool) -> Result<Vec<Entry>, DictError> {
     let mut r = FontReader::new(dict);
     let mut entries = Vec::new();
     let mut operands = Vec::new();
@@ -318,7 +331,9 @@ pub(crate) fn read_dict(dict: &[u8]) -> Result<Vec<Entry>, DictError> {
                 // A real number: nibbles up to an 0xf.
                 loop {
                     let pair = byte()?;
-                    if pair >> 4 == 0xF || pair & 0xF == 0xF {
+                    let (high, low) = (pair >> 4, pair & 0xF);
+                    *reserved_nibble |= high == 0xD || (high != 0xF && low == 0xD);
+                    if high == 0xF || low == 0xF {
                         break;
                     }
                 }
