@@ -347,3 +347,23 @@ fn an_fd_select_sentinel_that_is_not_the_glyph_count_fails() {
 fn an_fd_select_of_format_0_passes() {
     assert_eq!(fd_select_breaks(&[0, 0, 0]), NONE);
 }
+
+#[test]
+fn a_real_number_with_the_reserved_nibble_fails() {
+    assert_eq!(
+        breaks(cff(&[b"Font"], &[30, 0x1D, 0xFF, 12, 2], 2)),
+        ["cff/real-number-reserved-nibble"]
+    );
+    assert_eq!(breaks(cff(&[b"Font"], &[30, 0x1A, 0x5F, 12, 2], 2)), NONE);
+}
+
+#[test]
+fn a_cid_keyed_font_with_an_encoding_fails() {
+    assert_eq!(
+        parts_break(CffParts {
+            top: vec![139, 16],
+            ..CffParts::cid()
+        }),
+        ["cff/cid-no-encoding"]
+    );
+}

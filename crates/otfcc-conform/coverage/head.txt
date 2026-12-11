@@ -15,3 +15,4 @@ f2919e48135a prose     Condensed (if set to 1)
 bb25932055bc elsewhere In a “normal” Roman font where spaces and
 227e402a5c6f elsewhere Also, bit 5 must be cleared in all
 3c362c352827 reader    If an application requires a bounding rectangle that
+4b10047b28e3 elsewhere Glyphs with no contours should be ignored for

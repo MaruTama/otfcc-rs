@@ -430,6 +430,10 @@ struct Segments {
     ends: Vec<u16>,
     reserved_pad: u16,
     starts: Vec<u16>,
+    deltas: Vec<u16>,
+    /// Where the `idRangeOffsets` array starts in the table.
+    range_offsets_at: usize,
+    range_offsets: Vec<u16>,
 }
 
 /// `None` is a subtable whose `segCountX2` is odd or 0: its arrays have no
@@ -451,6 +455,9 @@ fn segments(subtable: &Subtable<'_>) -> Result<Option<Segments>, ReadError> {
     let ends = array(&mut r)?;
     let reserved_pad = r.u16()?;
     let starts = array(&mut r)?;
+    let deltas = array(&mut r)?;
+    let range_offsets_at = r.pos();
+    let range_offsets = array(&mut r)?;
     Ok(Some(Segments {
         search_range,
         entry_selector,
@@ -458,6 +465,9 @@ fn segments(subtable: &Subtable<'_>) -> Result<Option<Segments>, ReadError> {
         ends,
         reserved_pad,
         starts,
+        deltas,
+        range_offsets_at,
+        range_offsets,
     }))
 }
 
@@ -802,5 +812,280 @@ pub(crate) const NON_DEFAULT_UVS_UNIQUE: Rule = Rule {
                     .collect()
             })
         })
+    },
+};
+
+/// Character codes as ranges that include both ends, in ascending order
+/// and with a gap between one and the next.
+pub(crate) type Characters = Vec<(u32, u32)>;
+
+fn merged(mut ranges: Characters) -> Characters {
+    ranges.sort_unstable();
+    let mut merged = Characters::with_capacity(ranges.len());
+    for (first, last) in ranges {
+        match merged.last_mut() {
+            Some(previous) if first <= previous.1.saturating_add(1) => {
+                previous.1 = previous.1.max(last);
+            }
+            _ => merged.push((first, last)),
+        }
+    }
+    merged
+}
+
+/// The parts of `ranges` that `of` does not hold.
+fn outside(ranges: &[(u32, u32)], of: &[(u32, u32)]) -> Characters {
+    let mut left = Characters::new();
+    for &(first, last) in ranges {
+        let mut next = u64::from(first);
+        for &(start, end) in of {
+            if u64::from(end) < next {
+                continue;
+            }
+            if start > last {
+                break;
+            }
+            if u64::from(start) > next {
+                left.push((next as u32, start - 1));
+            }
+            next = u64::from(end) + 1;
+        }
+        if next <= u64::from(last) {
+            left.push((next as u32, last));
+        }
+    }
+    left
+}
+
+/// How many characters `ranges` hold, and the first of them.
+fn describe_characters(ranges: &[(u32, u32)]) -> String {
+    let count: u64 = ranges
+        .iter()
+        .map(|&(first, last)| u64::from(last - first) + 1)
+        .sum();
+    let first = ranges.first().map_or(0, |range| range.0);
+    if count == 1 {
+        format!("U+{first:04X}")
+    } else {
+        format!("{count} characters from U+{first:04X}")
+    }
+}
+
+/// The most character codes of a format 4 subtable to look up one by one
+/// in its glyph array: twice what the format can map.
+const GLYPH_ARRAY_LOOKUPS: usize = 1 << 17;
+
+/// The character codes a format 4 subtable maps to a glyph other than 0.
+/// `None` is a subtable the specification gives no reading of.
+fn format_4_characters(subtable: &Subtable<'_>) -> Result<Option<Characters>, ReadError> {
+    let Some(segments) = segments(subtable)? else {
+        return Ok(None);
+    };
+    let mut ranges = Characters::new();
+    let mut lookups = 0;
+    for (index, (&start, &end)) in segments.starts.iter().zip(&segments.ends).enumerate() {
+        if start > end {
+            continue;
+        }
+        let delta = segments.deltas[index];
+        let range_offset = usize::from(segments.range_offsets[index]);
+        if range_offset == 0 {
+            // The delta takes one code to glyph 0.
+            let none = 0u16.wrapping_sub(delta);
+            if !(start..=end).contains(&none) {
+                ranges.push((u32::from(start), u32::from(end)));
+                continue;
+            }
+            if none > start {
+                ranges.push((u32::from(start), u32::from(none - 1)));
+            }
+            if none < end {
+                ranges.push((u32::from(none + 1), u32::from(end)));
+            }
+            continue;
+        }
+        lookups += usize::from(end - start) + 1;
+        if lookups > GLYPH_ARRAY_LOOKUPS {
+            return Ok(None);
+        }
+        let first = segments.range_offsets_at + 2 * index + range_offset;
+        for code in start..=end {
+            let glyph = subtable
+                .table
+                .at(first + 2 * usize::from(code - start))?
+                .u16()?;
+            if glyph != 0 && glyph.wrapping_add(delta) != 0 {
+                ranges.push((u32::from(code), u32::from(code)));
+            }
+        }
+    }
+    Ok(Some(ranges))
+}
+
+/// The character codes a subtable maps to a glyph other than 0. `None` is
+/// a format this does not read: 2, 8 and 14.
+fn characters(subtable: &Subtable<'_>) -> Result<Option<Characters>, ReadError> {
+    let mut ranges = Characters::new();
+    match subtable.format() {
+        Some(0) => {
+            let mut r = subtable.reader(6)?;
+            for code in 0..256 {
+                if r.u8()? != 0 {
+                    ranges.push((code, code));
+                }
+            }
+        }
+        Some(4) => match format_4_characters(subtable)? {
+            Some(found) => ranges = found,
+            None => return Ok(None),
+        },
+        Some(6) => {
+            let mut r = subtable.reader(6)?;
+            let first = u32::from(r.u16()?);
+            for index in 0..u32::from(r.u16()?) {
+                if r.u16()? != 0 {
+                    ranges.push((first + index, first + index));
+                }
+            }
+        }
+        Some(10) => {
+            let mut r = subtable.reader(12)?;
+            let first = r.u32()?;
+            let count = r.u32()?;
+            r.require_room(count as usize, 2)?;
+            for index in 0..count {
+                if r.u16()? != 0
+                    && let Some(code) = first.checked_add(index)
+                {
+                    ranges.push((code, code));
+                }
+            }
+        }
+        Some(format @ (12 | 13)) => {
+            let mut r = subtable.reader(12)?;
+            let count = r.u32()?;
+            r.require_room(count as usize, 12)?;
+            for _ in 0..count {
+                let (start, end, glyph) = (r.u32()?, r.u32()?, r.u32()?);
+                // A format 12 group that starts at glyph 0 gives its
+                // first character no glyph, and a format 13 group none.
+                let start = match (format, glyph) {
+                    (12, 0) => start.checked_add(1),
+                    (_, 0) => None,
+                    _ => Some(start),
+                };
+                if let Some(start) = start
+                    && start <= end
+                {
+                    ranges.push((start, end));
+                }
+            }
+        }
+        _ => return Ok(None),
+    }
+    Ok(Some(merged(ranges)))
+}
+
+/// The subtables for Unicode other than that of variation sequences, each
+/// with the characters it maps.
+fn unicode_subtables<'a>(font: &Sfnt<'a>) -> Result<Vec<(Subtable<'a>, Characters)>, Outcome> {
+    let mut unicode = Vec::new();
+    for subtable in subtables(font)? {
+        let for_unicode = subtable.platform == 0
+            || (subtable.platform == 3 && matches!(subtable.encoding, 1 | 10));
+        if !for_unicode || subtable.format() == Some(14) {
+            continue;
+        }
+        let Some(characters) = characters(&subtable).map_err(|_| truncated(&subtable))? else {
+            return Err(Outcome::Undecided(format!(
+                "{}: the characters of this subtable are not read",
+                subtable.describe()
+            )));
+        };
+        unicode.push((subtable, characters));
+    }
+    if unicode.is_empty() {
+        return Err(Outcome::NotApplicable(
+            "'cmap' has no Unicode subtable".to_owned(),
+        ));
+    }
+    Ok(unicode)
+}
+
+/// The characters any Unicode subtable maps to a glyph.
+pub(crate) fn unicode_characters(font: &Sfnt<'_>) -> Result<Characters, Outcome> {
+    Ok(merged(
+        unicode_subtables(font)?
+            .into_iter()
+            .flat_map(|(_, characters)| characters)
+            .collect(),
+    ))
+}
+
+pub(crate) const SUPERSET_32_BIT: Rule = Rule {
+    id: "cmap/32-bit-superset",
+    source: ENCODINGS,
+    requirement: Requirement::Should,
+    summary: "A Unicode subtable of format 10 or 12 should map every character a 16-bit Unicode subtable maps.",
+    quote: "the characters supported by the subtable for 32-bit encoding should be a superset of the characters supported by the subtable for 16-bit encoding",
+    check: |font| {
+        let unicode = unicode_subtables(font)?;
+        let of = |formats: &'static [u16]| {
+            unicode.iter().filter(move |(subtable, _)| {
+                subtable.format().is_some_and(|f| formats.contains(&f))
+            })
+        };
+        if of(&[10, 12]).next().is_none() || of(&[0, 4, 6]).next().is_none() {
+            return Err(Outcome::NotApplicable(
+                "'cmap' does not have Unicode subtables of both a 16-bit and a 32-bit format"
+                    .to_owned(),
+            ));
+        }
+        let mut failures = Vec::new();
+        for (wide, wide_characters) in of(&[10, 12]) {
+            for (narrow, narrow_characters) in of(&[0, 4, 6]) {
+                let missing = outside(narrow_characters, wide_characters);
+                if !missing.is_empty() {
+                    failures.push(format!(
+                        "{} lacks {} of {}",
+                        wide.describe(),
+                        describe_characters(&missing),
+                        narrow.describe()
+                    ));
+                }
+            }
+        }
+        Ok(failures)
+    },
+};
+
+pub(crate) const DEFAULT_UVS_IN_UNICODE: Rule = Rule {
+    id: "cmap/default-uvs-in-unicode",
+    source: DEFAULT_UVS,
+    requirement: Requirement::Should,
+    summary: "A Unicode subtable should map every base character of a Default UVS table.",
+    quote: "All code points listed in the ranges array should have corresponding entries in a Unicode 'cmap' subtable.",
+    check: |font| {
+        let sequences = of_formats(font, &[14])?;
+        let characters = unicode_characters(font)?;
+        let mut failures = Vec::new();
+        for subtable in &sequences {
+            let mut found = || -> Result<(), ReadError> {
+                for (selector, offset, _) in selectors(subtable)? {
+                    let bases = merged(uvs_entries(subtable, offset, true)?);
+                    let missing = outside(&bases, &characters);
+                    if !missing.is_empty() {
+                        failures.push(format!(
+                            "{}: selector U+{selector:04X}: no Unicode subtable maps {}",
+                            subtable.describe(),
+                            describe_characters(&missing)
+                        ));
+                    }
+                }
+                Ok(())
+            };
+            found().map_err(|_| truncated(subtable))?;
+        }
+        Ok(failures)
     },
 };

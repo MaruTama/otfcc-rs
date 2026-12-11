@@ -1,8 +1,8 @@
 //! Rules about the inside of the `CFF ` table: Adobe's technical note 5176,
 //! and what the OpenType specification's `CFF ` chapter adds to it.
 use crate::cff::{
-    CHARSET, CHARSTRING_TYPE, CHARSTRINGS, Cff, DictError, DictKind, Entry, FD_SELECT, Operator,
-    PRIVATE, ROS, SYNTHETIC_BASE, operands, read_dict,
+    CHARSET, CHARSTRING_TYPE, CHARSTRINGS, Cff, DictError, DictKind, ENCODING, Entry, FD_SELECT,
+    Operator, PRIVATE, ROS, SYNTHETIC_BASE, has_reserved_nibble, operands, read_dict,
 };
 use crate::sfnt::Sfnt;
 use crate::{Checked, Document, Outcome, Requirement, Rule, Source};
@@ -228,6 +228,41 @@ pub(crate) const DICT_RESERVED_OPERATORS: Rule = Rule {
             }
         }
         Ok(failures)
+    },
+};
+
+pub(crate) const REAL_NUMBER_RESERVED_NIBBLE: Rule = Rule {
+    id: "cff/real-number-reserved-nibble",
+    source: note("4 DICT Data"),
+    requirement: Requirement::Defined,
+    summary: "A real number operand of a DICT has no nibble of the reserved value 0xd.",
+    quote: "d <reserved>",
+    check: |font| {
+        Ok(Cff::of(font)?
+            .dicts()?
+            .iter()
+            .filter(|dict| has_reserved_nibble(dict.bytes))
+            .map(|dict| format!("{} has a real number with the nibble 0xd", dict.name))
+            .collect())
+    },
+};
+
+pub(crate) const CID_NO_ENCODING: Rule = Rule {
+    id: "cff/cid-no-encoding",
+    source: note("12 Encodings"),
+    requirement: Requirement::Defined,
+    summary: "The Top DICT of a CID-keyed font has no Encoding operator.",
+    quote: "except for CIDFonts which specify no encoding",
+    check: |font| {
+        let top = Cff::of(font)?.top_entries()?;
+        if operands(&top, ROS).is_none() {
+            return Err(not_applicable("the font is not CID-keyed"));
+        }
+        Ok(if operands(&top, ENCODING).is_some() {
+            vec!["the Top DICT has both ROS and Encoding".to_owned()]
+        } else {
+            Vec::new()
+        })
     },
 };
 

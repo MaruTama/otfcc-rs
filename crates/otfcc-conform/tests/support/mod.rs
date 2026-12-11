@@ -113,10 +113,17 @@ pub fn format6(language: u16) -> Vec<u8> {
     words(&[6, 12, language, 0x41, 1, 1])
 }
 
-/// A format 4 subtable that maps one character, with the closing segment.
+/// A format 4 subtable that maps U+0041 to glyph 1, with the closing
+/// segment.
 pub fn format4(language: u16) -> Vec<u8> {
+    format4_of(language, 0x41)
+}
+
+/// A format 4 subtable that maps `code` to glyph 1.
+pub fn format4_of(language: u16, code: u16) -> Vec<u8> {
+    let delta = 1u16.wrapping_sub(code);
     words(&[
-        4, 32, language, 4, 4, 1, 0, 0x41, 0xFFFF, 0, 0x41, 0xFFFF, 0xFFC0, 1, 0, 0,
+        4, 32, language, 4, 4, 1, 0, code, 0xFFFF, 0, code, 0xFFFF, delta, 1, 0, 0,
     ])
 }
 
@@ -141,7 +148,7 @@ pub fn grouped(format: u16, groups: &[(u32, u32, u32)]) -> Vec<u8> {
 /// A format 10 subtable that maps one character.
 pub fn format10() -> Vec<u8> {
     let mut subtable = words(&[10, 0]);
-    for value in [22u32, 0, 0x1F600, 1] {
+    for value in [22u32, 0, 0x41, 1] {
         subtable.extend(value.to_be_bytes());
     }
     subtable.extend(words(&[1]));
@@ -291,6 +298,8 @@ fn os2() -> Vec<u8> {
         put_u16(&mut os2, size, 50);
     }
     put_u16(&mut os2, 62, 0x40);
+    // usLastCharIndex: what a font with supplementary characters has.
+    put_u16(&mut os2, 66, 0xFFFF);
     os2
 }
 
@@ -306,6 +315,8 @@ pub fn set_os2_version(os2: &mut Vec<u8>, version: u16) {
 fn post(version: u32) -> Vec<u8> {
     let mut post = vec![0u8; 32];
     put_u32(&mut post, 0, version);
+    // underlineThickness: the yStrikeoutSize of `os2`.
+    put_u16(&mut post, 10, 50);
     post
 }
 
@@ -658,5 +669,30 @@ pub fn truetype_of(glyphs: &[Vec<u8>], depth: u16) -> Tables {
     put_u16(maxp, 4, count);
     put_u16(maxp, 30, depth);
     *table(&mut tables, b"hmtx") = vec![0; 4 + 2 * usize::from(count)];
+    // The bounding box of the glyphs with contours, and what it gives
+    // 'hhea' when every advance width and left side bearing is 0.
+    let bounds: Vec<[i16; 4]> = glyphs
+        .iter()
+        .filter(|glyph| glyph.len() >= 10 && u16_at(glyph, 0) != 0)
+        .map(|glyph| [2, 4, 6, 8].map(|at| u16_at(glyph, at).cast_signed()))
+        .collect();
+    if !bounds.is_empty() {
+        let pick = |at: usize, max: bool| {
+            let values = bounds.iter().map(|bound| bound[at]);
+            if max { values.max() } else { values.min() }.unwrap()
+        };
+        let head = table(&mut tables, b"head");
+        for (at, value) in [pick(0, false), pick(1, false), pick(2, true), pick(3, true)]
+            .into_iter()
+            .enumerate()
+        {
+            put_u16(head, 36 + 2 * at, value.cast_unsigned());
+        }
+        let widths = bounds.iter().map(|bound| bound[2] - bound[0]);
+        let widest = widths.clone().max().unwrap();
+        let hhea = table(&mut tables, b"hhea");
+        put_u16(hhea, 14, (-widest).cast_unsigned());
+        put_u16(hhea, 16, widest.cast_unsigned());
+    }
     tables
 }

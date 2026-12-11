@@ -1,4 +1,5 @@
 //! Rules of the `OS/2` chapter.
+use crate::rules::cmap;
 use crate::sfnt::{Sfnt, u16_at, u32_at};
 use crate::{Document, Outcome, Requirement, Rule, Source};
 
@@ -295,6 +296,119 @@ pub(crate) const VARIABLE_HHEA_MATCHES_TYPO: Rule = Rule {
             .filter(|(_, in_hhea, in_os2)| in_hhea != in_os2)
             .map(|(name, in_hhea, in_os2)| {
                 format!("{name} is {in_hhea} in 'hhea' and {in_os2} in 'OS/2'")
+            })
+            .collect())
+    },
+};
+
+pub(crate) const STRIKEOUT_MATCHES_UNDERLINE: Rule = Rule {
+    id: "os2/strikeout-matches-underline",
+    source: os2("yStrikeoutSize"),
+    requirement: Requirement::Should,
+    summary: "yStrikeoutSize should be the underlineThickness of the 'post' table.",
+    quote: "should also match the underline thickness, which is specified in the 'post' table.",
+    check: |font| {
+        let strikeout = u16_at(table(font)?.0, 26).cast_signed();
+        let underline = u16_at(font.need(b"post", 32)?, 10).cast_signed();
+        Ok(when(
+            strikeout != underline,
+            format!("yStrikeoutSize is {strikeout} and underlineThickness is {underline}"),
+        ))
+    },
+};
+
+/// Whether the field at `at` is 0xFFFF in a font whose Unicode subtables
+/// make `applies` true of their characters.
+fn char_index(
+    font: &Sfnt<'_>,
+    name: &str,
+    at: usize,
+    applies: fn(&[(u32, u32)]) -> bool,
+    otherwise: &str,
+) -> Result<Vec<String>, Outcome> {
+    let (table, _) = table(font)?;
+    if !applies(&cmap::unicode_characters(font)?) {
+        return Err(Outcome::NotApplicable(otherwise.to_owned()));
+    }
+    let found = u16_at(table, at);
+    Ok(when(found != 0xFFFF, format!("{name} is 0x{found:04X}")))
+}
+
+pub(crate) const FIRST_CHAR_INDEX_SUPPLEMENTARY: Rule = Rule {
+    id: "os2/first-char-index-supplementary",
+    source: os2("usFirstCharIndex"),
+    requirement: Requirement::Should,
+    summary: "usFirstCharIndex should be 0xFFFF when the first character of the font is a supplementary one.",
+    quote: "Fonts that support supplementary characters should set the value in this field to 0xFFFF if the minimum index value is a supplementary character.",
+    check: |font| {
+        char_index(
+            font,
+            "usFirstCharIndex",
+            64,
+            |characters| characters.first().is_some_and(|first| first.0 > 0xFFFF),
+            "the first character of the font is not a supplementary one",
+        )
+    },
+};
+
+pub(crate) const LAST_CHAR_INDEX_SUPPLEMENTARY: Rule = Rule {
+    id: "os2/last-char-index-supplementary",
+    source: os2("usLastCharIndex"),
+    requirement: Requirement::Should,
+    summary: "usLastCharIndex should be 0xFFFF in a font that has supplementary characters.",
+    quote: "Fonts that support supplementary characters should set the value in this field to 0xFFFF.",
+    check: |font| {
+        char_index(
+            font,
+            "usLastCharIndex",
+            66,
+            |characters| characters.last().is_some_and(|last| last.1 > 0xFFFF),
+            "the font has no supplementary character",
+        )
+    },
+};
+
+pub(crate) const SYMBOL_CODE_PAGE_BIT: Rule = Rule {
+    id: "os2/symbol-code-page-bit",
+    source: os2("ulCodePageRange"),
+    requirement: Requirement::Should,
+    summary: "A font with a 'cmap' subtable of the Windows Symbol encoding should set bit 31 of ulCodePageRange1.",
+    quote: "If the font file is encoding ID 0, then the Symbol Character Set bit should be set.",
+    check: |font| {
+        if !cmap::encodings(font)?.contains(&(3, 0)) {
+            return Err(Outcome::NotApplicable(
+                "'cmap' has no subtable of platform 3, encoding 0".to_owned(),
+            ));
+        }
+        let range = u32_at(from_version(font, 1, LENGTHS[1])?, 78);
+        Ok(when(
+            range & 1 << 31 == 0,
+            format!("ulCodePageRange1 is 0x{range:08X}"),
+        ))
+    },
+};
+
+pub(crate) const HEIGHTS_WITHOUT_LETTERS: Rule = Rule {
+    id: "os2/heights-without-letters",
+    source: os2("sxHeight"),
+    requirement: Requirement::Should,
+    summary: "sxHeight should be 0 in a font with no glyph for U+0078, and sCapHeight in one with no glyph for U+0048.",
+    quote: "If no glyph is encoded in this position the field should be set to 0.",
+    check: |font| {
+        let table = from_version(font, 2, LENGTHS[2])?;
+        let characters = cmap::unicode_characters(font)?;
+        Ok([("sxHeight", 86, 0x78), ("sCapHeight", 88, 0x48)]
+            .into_iter()
+            .filter(|&(_, _, letter)| {
+                !characters
+                    .iter()
+                    .any(|&(first, last)| (first..=last).contains(&letter))
+            })
+            .filter_map(|(name, at, letter)| {
+                let height = u16_at(table, at).cast_signed();
+                (height != 0).then(|| {
+                    format!("{name} is {height}, and no glyph is encoded at U+{letter:04X}")
+                })
             })
             .collect())
     },

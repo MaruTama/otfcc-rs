@@ -68,7 +68,12 @@ fn subtables_of_every_format_pass() {
 #[test]
 fn a_format_14_subtable_under_another_encoding_fails() {
     assert_eq!(
-        breaks(&[(0, 3, format4(0)), (3, 1, format4(0)), (3, 12, sequences())]),
+        breaks(&[
+            (0, 3, format4(0)),
+            (0, 6, grouped(13, &[(0, 0x0100_0000, 1)])),
+            (3, 1, format4(0)),
+            (3, 12, sequences())
+        ]),
         ["cmap/format-14-encoding"]
     );
 }
@@ -186,7 +191,8 @@ fn a_format_4_subtable_without_the_closing_segment_fails() {
     );
     assert_eq!(
         breaks_at(0, |subtable| put_u16(subtable, 22, 0xFFFE)),
-        ["cmap/format-4-last-segment"]
+        // The segment now maps U+FFFE, which the format 12 subtable lacks.
+        ["cmap/format-4-last-segment", "cmap/32-bit-superset"]
     );
 }
 
@@ -297,6 +303,7 @@ fn sequences_break(selectors: &[Selector]) -> Vec<&'static str> {
     breaks(&[
         (0, 3, format4(0)),
         (0, 5, format14(selectors)),
+        (0, 6, grouped(13, &[(0, 0x0100_0000, 1)])),
         (3, 1, format4(0)),
     ])
 }
@@ -398,5 +405,48 @@ fn unicode_subtables_of_formats_10_and_12_fail() {
     assert_eq!(
         breaks(&[(0, 4, format10()), (3, 1, format4(0)), (3, 10, full())]),
         ["cmap/unicode-32-bit-formats"]
+    );
+}
+
+#[test]
+fn a_32_bit_subtable_without_a_character_of_the_16_bit_one_fails() {
+    assert_eq!(
+        breaks(&[(0, 3, format4(0)), (0, 4, grouped(12, &[(0x50, 0x51, 1)]))]),
+        ["cmap/32-bit-superset"]
+    );
+    assert_eq!(
+        breaks(&[(0, 3, format4(0)), (0, 4, grouped(12, &[(0x41, 0x41, 0)]))]),
+        ["cmap/32-bit-superset"]
+    );
+    assert_eq!(
+        breaks(&[(0, 3, format6(0)), (0, 4, grouped(12, &[(0x40, 0x41, 0)]))]),
+        NONE
+    );
+}
+
+#[test]
+fn a_default_uvs_character_no_unicode_subtable_has_fails() {
+    assert_eq!(
+        breaks(&[
+            (0, 3, format4(0)),
+            (0, 5, format14(&[(0xFE00, vec![(0x41, 1)], vec![])])),
+            (3, 1, format4(0)),
+        ]),
+        ["cmap/default-uvs-in-unicode"]
+    );
+}
+
+#[test]
+fn the_characters_of_a_format_4_subtable_with_a_glyph_array_are_read() {
+    // One segment for U+0041 and U+0042 through the glyph array, which
+    // gives the first no glyph, and the closing segment.
+    let subtable = words(&[
+        4, 36, 0, 4, 4, 1, 0, 0x42, 0xFFFF, 0, 0x41, 0xFFFF, 0, 1, 4, 0, 0, 1,
+    ]);
+    let uvs = |code: u32| format14(&[(0xFE00, vec![(code, 0)], vec![])]);
+    assert_eq!(breaks(&[(0, 3, subtable.clone()), (0, 5, uvs(0x42))]), NONE);
+    assert_eq!(
+        breaks(&[(0, 3, subtable), (0, 5, uvs(0x41))]),
+        ["cmap/default-uvs-in-unicode"]
     );
 }

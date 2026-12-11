@@ -5,3 +5,5 @@
 070ed5d62d7d judgment  Set to 0 for non-slanted fonts |
 0ea51dbad173 elsewhere int16 | (reserved) | set to 0 |
 67c0c5465e43 judgment  Font developers should evaluate behavior in target applications
+78d7b00a710c elsewhere The values in the minRightSidebearing, minLeftSideBearing and xMaxExtent
+4b10047b28e3 elsewhere Glyphs with no contours should be ignored for
