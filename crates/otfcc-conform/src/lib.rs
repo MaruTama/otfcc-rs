@@ -229,6 +229,19 @@ pub static RULES: &[Rule] = &[
     rules::cff::OFFSIZE_RANGE,
     rules::cff::INDEX_FIRST_OFFSET,
     rules::cff::INDEX_OFFSETS_ASCENDING,
+    rules::cff::FONT_NAME_CHARACTERS,
+    rules::cff::DICT_RESERVED_BYTES,
+    rules::cff::DICT_RESERVED_OPERATORS,
+    rules::cff::CID_TOP_DICT_BEGINS_WITH_ROS,
+    rules::cff::SYNTHETIC_BASE_FIRST,
+    rules::cff::CHARSTRINGS_NOTDEF,
+    rules::cff::CHARSET_UNIQUE,
+    rules::cff::CID_CHARSET_NOT_PREDEFINED,
+    rules::cff::PRIVATE_DICT_REQUIRED,
+    rules::cff::BLUES_ORDER,
+    rules::cff::FDSELECT_FIRST_RANGE,
+    rules::cff::FDSELECT_RANGES_INCREASING,
+    rules::cff::FDSELECT_SENTINEL,
 ];
 
 /// Applies every rule in [`RULES`] to the font in `data`.
