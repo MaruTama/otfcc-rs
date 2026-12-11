@@ -447,3 +447,86 @@ pub fn cff_breaks(tag: &[u8; 4], change: impl FnOnce(&mut Vec<u8>)) -> Vec<&'sta
     change(table(&mut tables, tag));
     failures(&cff_font(tables))
 }
+
+/// A point of a simple glyph: x, y and whether it is on the curve.
+pub type Point = (i16, i16, bool);
+
+/// A simple glyph of `contours`, each a list of points: x, y and whether
+/// the point is on the curve. Every coordinate is stored in two bytes.
+pub fn simple(contours: &[&[Point]]) -> Vec<u8> {
+    let points: Vec<Point> = contours.concat();
+    let bound = |pick: fn(&Point) -> i16, max: bool| {
+        let values = points.iter().map(pick);
+        if max { values.max() } else { values.min() }.unwrap_or(0)
+    };
+    let mut glyph = Vec::new();
+    for value in [
+        i16::try_from(contours.len()).unwrap(),
+        bound(|point| point.0, false),
+        bound(|point| point.1, false),
+        bound(|point| point.0, true),
+        bound(|point| point.1, true),
+    ] {
+        glyph.extend(value.to_be_bytes());
+    }
+    let mut end = 0;
+    for contour in contours {
+        end += contour.len();
+        glyph.extend(u16::try_from(end - 1).unwrap().to_be_bytes());
+    }
+    glyph.extend([0, 0]);
+    glyph.extend(points.iter().map(|point| u8::from(point.2)));
+    let picks: [fn(&Point) -> i16; 2] = [|point| point.0, |point| point.1];
+    for pick in picks {
+        let mut previous = 0;
+        for point in &points {
+            glyph.extend((pick(point) - previous).to_be_bytes());
+            previous = pick(point);
+        }
+    }
+    glyph
+}
+
+/// A composite glyph of `components`, each the flags and a glyph. The
+/// flag for more components is set on all but the last, and each record
+/// has the arguments and the transformation its flags call for, all 0.
+pub fn composite(components: &[(u16, u16)]) -> Vec<u8> {
+    let mut glyph = vec![0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0];
+    for (i, (flags, component)) in components.iter().enumerate() {
+        let more = if i + 1 < components.len() { 0x20 } else { 0 };
+        glyph.extend(words(&[flags | more, *component]));
+        let arguments = if flags & 1 != 0 { 4 } else { 2 };
+        let transform = if flags & 0x8 != 0 {
+            2
+        } else if flags & 0x40 != 0 {
+            4
+        } else if flags & 0x80 != 0 {
+            8
+        } else {
+            0
+        };
+        glyph.resize(glyph.len() + arguments + transform, 0);
+    }
+    glyph
+}
+
+/// The tables of a TrueType font of `glyphs`, with `depth` as the
+/// `maxComponentDepth` of `maxp`.
+pub fn truetype_of(glyphs: &[Vec<u8>], depth: u16) -> Tables {
+    let count = u16::try_from(glyphs.len()).unwrap();
+    let mut tables = truetype();
+    let mut glyf = Vec::new();
+    let mut loca = vec![0u16];
+    for glyph in glyphs {
+        glyf.extend(glyph);
+        glyf.resize(glyf.len().next_multiple_of(2), 0);
+        loca.push(u16::try_from(glyf.len() / 2).unwrap());
+    }
+    *table(&mut tables, b"glyf") = glyf;
+    *table(&mut tables, b"loca") = words(&loca);
+    let maxp = table(&mut tables, b"maxp");
+    put_u16(maxp, 4, count);
+    put_u16(maxp, 30, depth);
+    *table(&mut tables, b"hmtx") = vec![0; 4 + 2 * usize::from(count)];
+    tables
+}
