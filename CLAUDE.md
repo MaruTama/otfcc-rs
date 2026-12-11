@@ -140,8 +140,8 @@ cargo doc --workspace --no-deps --locked
 | 出力を変えない | `tests/golden` のチェックサム（CI の `cargo test`） |
 | ダンプは UTF-8 の JSON | `golden.rs` がダンプごとに検査（CI） |
 | ビルドしたフォントをほかのツールが読める | CI の spec-check（`scripts/spec-check.py`）。参考扱い |
-| ビルドしたフォントが仕様の規則（入れ物、必須の表、`loca`、`CFF ` の INDEX と Top DICT）を守る | `crates/otfcc-conform`。規則は `crates/otfcc-conform/tests/` が確かめ、CI の spec-check が `conformance/rules` として走らせる。参考扱い |
-| otfcc-conform の規則の引用が、仕様の本文にある | `scripts/conform-coverage.py`（章を取得して照合し、無ければ終了コード 1。規則にしていない文も数える）。ネットワークが要るので CI では走らない。規則を足したら手で走らせる |
+| ビルドしたフォントが仕様の規則（入れ物、必須の表、`OS/2`、`loca`、`CFF ` の INDEX と Top DICT）を、元のフォントが守っているかぎり守る | `crates/otfcc-conform`。規則は `crates/otfcc-conform/tests/` が確かめ、CI の spec-check が `conformance/rules` として走らせる。参考扱い |
+| otfcc-conform の規則の引用が、仕様の本文にある | `scripts/conform-coverage.py`（章を取得して照合し、無ければ終了コード 1。規則にしていない文と、`crates/otfcc-conform/coverage/` に「検査できない」と書いた文も数える）。ネットワークが要るので CI では走らない。規則を足したら手で走らせる |
 | 壊れた入力で落ちない | CI の fuzz。参考扱い |
 | miri のジョブを延ばさない | miri のジョブの制限時間 15 分。超えると止まる。参考扱い |
 | `crates/` の変更でも CI が走る | ワークフローの `paths` |

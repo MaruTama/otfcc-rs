@@ -180,10 +180,25 @@ fn hhea() -> Vec<u8> {
     hhea
 }
 
+/// A version 0 `OS/2` table.
 fn os2() -> Vec<u8> {
     let mut os2 = vec![0u8; 78];
+    put_u16(&mut os2, 4, 400);
+    put_u16(&mut os2, 6, 5);
+    for size in [10, 12, 18, 20, 26] {
+        put_u16(&mut os2, size, 50);
+    }
     put_u16(&mut os2, 62, 0x40);
     os2
+}
+
+/// Makes `os2` a table of `version`, as long as that version is.
+pub fn set_os2_version(os2: &mut Vec<u8>, version: u16) {
+    put_u16(os2, 0, version);
+    os2.resize([78, 86, 96, 96, 96, 100][usize::from(version)], 0);
+    if version == 5 {
+        put_u16(os2, 98, 0xFFFF);
+    }
 }
 
 fn post(version: u32) -> Vec<u8> {
@@ -220,15 +235,16 @@ fn common() -> Tables {
     ]
 }
 
-/// The tables of a font with TrueType outlines that keeps every rule.
+/// The tables of a font with TrueType outlines that keeps every rule. Its
+/// first glyph is a header with no contours, and its second is empty.
 pub fn truetype() -> Tables {
     let mut maxp = vec![0u8; 32];
     put_u32(&mut maxp, 0, 0x0001_0000);
     put_u16(&mut maxp, 4, 2);
     let mut tables = common();
     tables.extend([
-        (*b"glyf", vec![0; 4]),
-        (*b"loca", words(&[0, 2, 2])),
+        (*b"glyf", vec![0; 12]),
+        (*b"loca", words(&[0, 6, 6])),
         (*b"maxp", maxp),
     ]);
     tables

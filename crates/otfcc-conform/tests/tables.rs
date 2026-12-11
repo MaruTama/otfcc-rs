@@ -199,7 +199,7 @@ fn a_loca_table_too_short_for_its_glyphs_fails() {
 #[test]
 fn a_loca_offset_past_the_end_of_glyf_fails() {
     assert_eq!(
-        truetype_breaks(b"loca", |loca| *loca = words(&[0, 2, 3])),
+        truetype_breaks(b"loca", |loca| *loca = words(&[0, 6, 7])),
         ["loca/offsets-in-glyf"]
     );
 }
@@ -208,7 +208,10 @@ fn a_loca_offset_past_the_end_of_glyf_fails() {
 fn long_loca_offsets_are_read_as_they_are() {
     let mut tables = truetype();
     put_u16(table(&mut tables, b"head"), 50, 1);
-    *table(&mut tables, b"loca") = [0u32, 4, 4].iter().flat_map(|v| v.to_be_bytes()).collect();
+    *table(&mut tables, b"loca") = [0u32, 12, 12]
+        .iter()
+        .flat_map(|v| v.to_be_bytes())
+        .collect();
     assert!(failures(&truetype_font(tables)).is_empty());
 }
 
@@ -317,4 +320,77 @@ fn a_unicode_name_with_a_lone_surrogate_fails() {
 fn a_unicode_name_with_a_surrogate_pair_passes() {
     let records = [(0, 3, 0, 1, words(&[0xD83D, 0xDE00]))];
     assert!(name_breaks(0, &records, None).is_empty());
+}
+
+#[test]
+fn a_font_direction_hint_other_than_2_fails() {
+    assert_eq!(
+        head_breaks(|head| put_u16(head, 48, 1)),
+        ["head/font-direction-hint"]
+    );
+}
+
+/// A variable font: the left side bearing point is at x = 0.
+fn variable() -> Tables {
+    let mut tables = truetype();
+    tables.extend([(*b"fvar", vec![0; 16]), (*b"STAT", vec![0; 20])]);
+    put_u16(table(&mut tables, b"head"), 16, 2);
+    let os2 = table(&mut tables, b"OS/2");
+    set_os2_version(os2, 4);
+    put_u16(os2, 62, 0x00C0);
+    tables
+}
+
+#[test]
+fn a_variable_font_that_keeps_its_rules_passes() {
+    assert!(failures(&truetype_font(variable())).is_empty());
+}
+
+#[test]
+fn a_variable_font_without_the_left_side_bearing_flag_fails() {
+    let mut tables = variable();
+    put_u16(table(&mut tables, b"head"), 16, 0);
+    assert_eq!(failures(&truetype_font(tables)), ["head/variable-lsb-flag"]);
+}
+
+#[test]
+fn a_variable_font_without_stat_fails() {
+    let mut tables = variable();
+    remove(&mut tables, b"STAT");
+    assert_eq!(
+        failures(&truetype_font(tables)),
+        ["sfnt/stat-in-variable-font"]
+    );
+}
+
+#[test]
+fn a_left_side_bearing_that_differs_from_x_min_fails_under_the_flag() {
+    let mut tables = truetype();
+    put_u16(table(&mut tables, b"head"), 16, 2);
+    put_u16(table(&mut tables, b"glyf"), 2, 5);
+    assert_eq!(failures(&truetype_font(tables)), ["hmtx/lsb-equals-x-min"]);
+}
+
+#[test]
+fn a_left_side_bearing_may_differ_from_x_min_without_the_flag() {
+    assert!(truetype_breaks(b"glyf", |glyf| put_u16(glyf, 2, 5)).is_empty());
+}
+
+#[test]
+fn a_left_side_bearing_on_an_empty_glyph_fails() {
+    assert_eq!(
+        truetype_breaks(b"hmtx", |hmtx| put_u16(hmtx, 6, 3)),
+        ["hmtx/empty-glyph-lsb-zero"]
+    );
+}
+
+#[test]
+fn a_side_bearing_after_the_metrics_is_read_for_its_glyph() {
+    let mut tables = truetype();
+    put_u16(table(&mut tables, b"hhea"), 34, 1);
+    *table(&mut tables, b"hmtx") = words(&[0, 0, 3]);
+    assert_eq!(
+        failures(&truetype_font(tables)),
+        ["hmtx/empty-glyph-lsb-zero"]
+    );
 }

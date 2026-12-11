@@ -1,6 +1,6 @@
 //! Rules of the `head` chapter.
 use crate::sfnt::{u16_at, u32_at};
-use crate::{Document, Requirement, Rule, Source};
+use crate::{Document, Outcome, Requirement, Rule, Source};
 
 const HEAD: Source = Source {
     document: Document::OpenType,
@@ -155,5 +155,34 @@ pub(crate) const GLYPH_DATA_FORMAT: Rule = Rule {
     check: |font| {
         let format = u16_at(font.need(b"head", LEN)?, 52);
         Ok(when(format != 0, format!("glyphDataFormat is {format}")))
+    },
+};
+
+pub(crate) const FONT_DIRECTION_HINT: Rule = Rule {
+    id: "head/font-direction-hint",
+    source: HEAD,
+    requirement: Requirement::Should,
+    summary: "fontDirectionHint is deprecated and set to 2.",
+    quote: "Deprecated (Set to 2).",
+    check: |font| {
+        let hint = u16_at(font.need(b"head", LEN)?, 48).cast_signed();
+        Ok(when(hint != 2, format!("fontDirectionHint is {hint}")))
+    },
+};
+
+pub(crate) const VARIABLE_LSB_FLAG: Rule = Rule {
+    id: "head/variable-lsb-flag",
+    source: HEAD,
+    requirement: Requirement::Must,
+    summary: "In a variable font with TrueType outlines, bit 1 of flags must be set.",
+    quote: "In a variable font with TrueType outlines, the left side bearing for each glyph must equal xMin, and bit 1 in the flags field must be set.",
+    check: |font| {
+        if !(font.has(b"fvar") && font.has(b"glyf")) {
+            return Err(Outcome::NotApplicable(
+                "the font is not a variable font with TrueType outlines".to_owned(),
+            ));
+        }
+        let flags = u16_at(font.need(b"head", LEN)?, FLAGS);
+        Ok(when(flags & 2 == 0, format!("flags is 0x{flags:04X}")))
     },
 };

@@ -1,0 +1,6 @@
+# Sentences of the chapter `hmtx` that no rule checks, and why.
+# scripts/conform-coverage.py reads this file and explains the reasons.
+
+5366c6a003ab elsewhere In an OpenType context, the 'hmtx' table is
+dd1305ca35ae reader    In a variable font with CFF2 outline data,
+56ffdbfffccd elsewhere In a variable font with TrueType outline data,

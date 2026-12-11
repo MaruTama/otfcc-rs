@@ -14,6 +14,7 @@ const fn post(section: &'static str) -> Source {
 /// The length of the header every version has.
 const HEADER: usize = 32;
 const VERSION_2: u32 = 0x0002_0000;
+const VERSION_2_5: u32 = 0x0002_5000;
 const VERSION_3: u32 = 0x0003_0000;
 
 /// The version 2.0 table, or the outcome of a rule about it for a table of
@@ -27,6 +28,40 @@ fn version_2<'a>(font: &Sfnt<'a>) -> Result<&'a [u8], Outcome> {
     }
     font.need(b"post", HEADER + 2)
 }
+
+pub(crate) const VERSION: Rule = Rule {
+    id: "post/version",
+    source: post("Header"),
+    requirement: Requirement::Defined,
+    summary: "The version is 1.0, 2.0, 2.5 or 3.0.",
+    quote: "0x00030000 for version 3.0",
+    check: |font| {
+        let version = u32_at(font.need(b"post", HEADER)?, 0);
+        Ok(
+            if [0x0001_0000, VERSION_2, VERSION_2_5, VERSION_3].contains(&version) {
+                Vec::new()
+            } else {
+                vec![format!("the version is 0x{version:08X}")]
+            },
+        )
+    },
+};
+
+pub(crate) const VERSION_DEPRECATED: Rule = Rule {
+    id: "post/version-deprecated",
+    source: post("Version 2.5"),
+    requirement: Requirement::Should,
+    summary: "Version 2.5 of the post table is deprecated.",
+    quote: "Version 2.5 of the 'post' table is deprecated.",
+    check: |font| {
+        let version = u32_at(font.need(b"post", HEADER)?, 0);
+        Ok(if version == VERSION_2_5 {
+            vec!["the version is 2.5".to_owned()]
+        } else {
+            Vec::new()
+        })
+    },
+};
 
 pub(crate) const VERSION_WITH_CFF: Rule = Rule {
     id: "post/version-with-cff",
