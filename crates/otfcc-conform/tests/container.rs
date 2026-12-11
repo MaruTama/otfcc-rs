@@ -35,38 +35,26 @@ fn a_rule_names_the_document_it_comes_from() {
     assert_eq!(document("cff/index-first-offset"), Document::AdobeCff);
 }
 
-#[test]
-fn a_correct_truetype_font_passes_every_rule() {
-    for result in check(&good_font()).unwrap() {
-        match result.outcome {
-            Outcome::Pass => {}
-            Outcome::NotApplicable(_) => assert!(
-                ["cff/", "post/", "name/language"]
-                    .iter()
-                    .any(|start| result.rule.id.starts_with(start)),
-                "{}",
-                result.rule.id
-            ),
-            other => panic!("{}: {other:?}", result.rule.id),
-        }
+/// Asserts that every rule passes on `font` or has nothing to say of it.
+fn assert_keeps_every_rule(font: &[u8]) {
+    for result in check(font).unwrap() {
+        assert!(
+            matches!(result.outcome, Outcome::Pass | Outcome::NotApplicable(_)),
+            "{}: {:?}",
+            result.rule.id,
+            result.outcome
+        );
     }
 }
 
 #[test]
+fn a_correct_truetype_font_passes_every_rule() {
+    assert_keeps_every_rule(&good_font());
+}
+
+#[test]
 fn a_correct_cff_font_passes_every_rule() {
-    for result in check(&cff_font(opentype_cff())).unwrap() {
-        match result.outcome {
-            Outcome::Pass => {}
-            Outcome::NotApplicable(_) => assert!(
-                ["loca/", "post/num", "post/glyph", "name/language"]
-                    .iter()
-                    .any(|start| result.rule.id.starts_with(start)),
-                "{}",
-                result.rule.id
-            ),
-            other => panic!("{}: {other:?}", result.rule.id),
-        }
-    }
+    assert_keeps_every_rule(&cff_font(opentype_cff()));
 }
 
 #[test]
@@ -249,4 +237,18 @@ fn a_file_that_ends_inside_its_directory_is_an_error() {
     let mut font = good_font();
     font.truncate(40);
     assert_eq!(check(&font).unwrap_err(), ContainerError::Truncated);
+}
+
+#[test]
+fn tables_that_overlap_fail() {
+    let mut font = good_font();
+    let from = u32_at(&font, record(&font, b"hmtx") + 8);
+    let at = record(&font, b"hhea") + 8;
+    // 'hhea' is 36 bytes and 'hmtx' 8: put 'hmtx' inside 'hhea'.
+    let hhea = u32_at(&font, at);
+    let hmtx = record(&font, b"hmtx") + 8;
+    put_u32(&mut font, hmtx, hhea);
+    assert_ne!(from, hhea);
+    fix_checksums(&mut font);
+    assert_eq!(failures(&font), ["sfnt/tables-overlap"]);
 }

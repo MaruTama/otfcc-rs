@@ -1,0 +1,7 @@
+# Sentences of the chapter `hhea` that no rule checks, and why.
+# scripts/conform-coverage.py reads this file and explains the reasons.
+
+4acadd95df90 elsewhere uint16 | minorVersion | Minor version number of
+070ed5d62d7d judgment  Set to 0 for non-slanted fonts |
+0ea51dbad173 elsewhere int16 | (reserved) | set to 0 |
+67c0c5465e43 judgment  Font developers should evaluate behavior in target applications

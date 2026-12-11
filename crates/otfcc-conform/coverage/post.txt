@@ -1,0 +1,7 @@
+# Sentences of the chapter `post` that no rule checks, and why.
+# scripts/conform-coverage.py reads this file and explains the reasons.
+
+10059821fef1 judgment  In general, the underline thickness should match the
+2962a921952f judgment  This information should be supplied if known.
+f714392a9ee7 prose     As a result, the glyph names are taken
+f641ea299833 reader    The printing behavior of this version on PostScript

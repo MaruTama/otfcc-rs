@@ -10,7 +10,7 @@ const LOCA: Source = Source {
 
 /// The offsets the table holds, as byte offsets into `glyf`, and how many
 /// the font's glyphs call for.
-fn offsets(font: &Sfnt<'_>) -> Result<(Vec<u32>, usize), Outcome> {
+pub(crate) fn offsets(font: &Sfnt<'_>) -> Result<(Vec<u32>, usize), Outcome> {
     let loca = font.need(b"loca", 0)?;
     let expected = usize::from(font.num_glyphs()?) + 1;
     let offsets = match u16_at(font.need(b"head", 54)?, 50) {

@@ -1,0 +1,17 @@
+# Sentences of the chapter `head` that no rule checks, and why.
+# scripts/conform-coverage.py reads this file and explains the reasons.
+
+ddce552b0e75 elsewhere uint16 | minorVersion | Minor version number of
+d8535fea2606 outside   If the font is used as a component
+65044645f361 elsewhere This bit is not used in OpenType, and
+1387dc89f9e9 judgment  Note, fonts that rely on embedded bitmaps (EBDT)
+2954303aa51c prose     Bold (if set to 1);
+957fa5a7216e prose     Italic (if set to 1)
+87326c8b3a0b prose     Underline (if set to 1)
+d221929898bc prose     Outline (if set to 1)
+d9d88097cfee prose     Shadow (if set to 1)
+f2919e48135a prose     Condensed (if set to 1)
+938f1d24c230 prose     Extended (if set to 1)
+bb25932055bc elsewhere In a “normal” Roman font where spaces and
+227e402a5c6f elsewhere Also, bit 5 must be cleared in all
+3c362c352827 reader    If an application requires a bounding rectangle that

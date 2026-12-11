@@ -170,6 +170,51 @@ pub(crate) const TABLE_ALIGNMENT: Rule = Rule {
     },
 };
 
+pub(crate) const TABLES_OVERLAP: Rule = Rule {
+    id: "sfnt/tables-overlap",
+    source: DIRECTORY,
+    requirement: Requirement::Should,
+    summary: "The ranges of distinct tables should not overlap.",
+    quote: "tables should be arranged contiguously without overlapping the ranges of distinct tables",
+    check: |font| {
+        let mut tables: Vec<(u64, u64, &TableRecord)> = font
+            .records
+            .iter()
+            .filter(|record| record.length > 0)
+            .map(|record| {
+                let start = u64::from(record.offset);
+                (start, start + u64::from(record.length), record)
+            })
+            .collect();
+        tables.sort_unstable_by_key(|&(start, end, _)| (start, end));
+        Ok(tables
+            .windows(2)
+            .filter(|pair| pair[1].0 < pair[0].1)
+            .map(|pair| format!("'{}' and '{}'", pair[0].2.name(), pair[1].2.name()))
+            .collect())
+    },
+};
+
+pub(crate) const STAT_IN_VARIABLE_FONT: Rule = Rule {
+    id: "sfnt/stat-in-variable-font",
+    source: otff("Font Tables, OpenType Font Variations"),
+    requirement: Requirement::Must,
+    summary: "A variable font needs the STAT table.",
+    quote: "Note that the STAT table is required in variable fonts.",
+    check: |font| {
+        if !font.has(b"fvar") {
+            return Err(Outcome::NotApplicable(
+                "the font has no 'fvar' table".to_owned(),
+            ));
+        }
+        Ok(if font.has(b"STAT") {
+            Vec::new()
+        } else {
+            vec!["the font has 'fvar' and no 'STAT' table".to_owned()]
+        })
+    },
+};
+
 pub(crate) const PADDING_ZERO: Rule = Rule {
     id: "sfnt/padding-zero",
     source: DIRECTORY,

@@ -1,0 +1,5 @@
+# Sentences of the chapter `cff` that no rule checks, and why.
+# scripts/conform-coverage.py reads this file and explains the reasons.
+
+decd6a2ce209 elsewhere that is, there must be only one font
+2fae9191daf7 reader    names used by applications must be those provided

@@ -22,7 +22,8 @@ tools that do not share otfcc's code:
                       nothing the source font passed (skipped when the
                       `fontbakery` command is not found)
   conformance/rules   `otfcc-conform` finds no rule of the specification
-                      broken (skipped when it is not beside otfccbuild)
+                      broken that the source font keeps (skipped when it is
+                      not beside otfccbuild)
 
 `tests/golden` pins what otfcc wrote the day a checksum was taken, bugs
 included. These checks ask a different question: is the output right? They
@@ -320,16 +321,26 @@ def check_fontbakery(source, rebuilt, _paths):
     return found
 
 
-def check_rules(_source, rebuilt, _paths):
+def rules_broken(tool, path):
+    """The lines otfcc-conform prints for `path`, or None when it cannot read it."""
+    done = subprocess.run([tool, path], capture_output=True, text=True)
+    prefix = path + ": "
+    found = [line.removeprefix(prefix) for line in done.stdout.splitlines() if line.startswith(prefix)]
+    if done.returncode not in (0, 1) or (done.returncode == 1 and not found):
+        return None
+    return found
+
+
+def check_rules(source, rebuilt, _paths):
     tool = os.path.join(rebuilt["bin"], "otfcc-conform")
     if not os.path.exists(tool):
         return None
-    done = subprocess.run([tool, rebuilt["path"]], capture_output=True, text=True)
-    prefix = rebuilt["path"] + ": "
-    found = [line.removeprefix(prefix) for line in done.stdout.splitlines() if line.startswith(prefix)]
-    if done.returncode not in (0, 1) or (done.returncode == 1 and not found):
-        return [f"otfcc-conform exited with {done.returncode}: {done.stderr.strip()}"]
-    return found
+    after = rules_broken(tool, rebuilt["path"])
+    if after is None:
+        return ["otfcc-conform could not read the rebuilt font"]
+    # A rule the source font breaks too is the source's, not otfcc's.
+    before = set(rules_broken(tool, source["path"]) or [])
+    return [line for line in after if line not in before]
 
 
 CHECKS = [

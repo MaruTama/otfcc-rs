@@ -1,0 +1,4 @@
+# Sentences of the chapter `loca` that no rule checks, and why.
+# scripts/conform-coverage.py reads this file and explains the reasons.
+
+75dedae00ba1 judgment  If the font does not contain an outline

@@ -1,0 +1,5 @@
+# Sentences of the chapter `maxp` that no rule checks, and why.
+# scripts/conform-coverage.py reads this file and explains the reasons.
+
+821e997e2c3e elsewhere Fonts with TrueType outlines must use Version 1.0
+5acbbc49d2fb judgment  should be set to 2 in most cases.

@@ -1,0 +1,36 @@
+# Sentences of the chapter `otff` that no rule checks, and why.
+# scripts/conform-coverage.py reads this file and explains the reasons.
+
+4b9d96e5eca3 outside   (The extension may be upper or lower case.)
+c728718dd859 elsewhere It must have one to four non-space characters,
+d80e2bcd0cf6 reader    Applications must never interpret a NULL offset value
+cb3160849a65 reader    Applications parsing font data should, however, anticipate non-conformant
+d7fceca9d692 reader    Implementations reading tables must include code to check
+73f7cd35c713 prose     Note that some field values that were undefined
+369fa6e0578f reader    Implementations should never make assumptions regarding reserved or
+8c325fadf87f elsewhere When writing font data, tools should always write
+388ab13955b9 reader    Validators should warn of any non-zero values for
+e74d11f6d112 reader    If the major version is not recognized, the
+eceeb1add9ac reader    The implementation should treat the table as missing.
+95490839f17b elsewhere OpenType fonts containing CFF data (version 1 or
+09c8d1831fe6 elsewhere These version tags should not be used for
+fed14f090b9f outside   Vendors should notify Microsoft when they define custom
+d50548b73436 prose     Apple’s specification stipulates that tag names consisting of
+59b37aa5e72d judgment  The length of each table should be recorded
+6ce2a5bfbe2d judgment  Actual table lengths recorded in the table directory
+009e025ee4f2 elsewhere To accommodate data with a length that is
+44905ba5777a reader    An application attempting to verify that the 'head'
+d7bb9cf5559b outside   Within a font collection file (see below), table
+3d588d5996b3 outside   The checksumAdjustment field in the 'head' table is
+fbaf636bbc09 outside   The TTC header must be located at the
+ca652f0d48c4 outside   The TTC file must contain a complete table
+8d41203a0ad0 outside   Some of the OpenType tables must appear multiple
+4a27f34ea6d2 outside   But each font’s table directory points to a
+514f6020075e outside   The tables that should have a unique copy
+6b2a566e7faa outside   The tables that should be shared by fonts
+536ab651d81c outside   Collection files containing TrueType glyph outlines should use
+29d8f152b504 outside   Collection files containing CFF or CFF2 outlines should
+a015e23b0c52 outside   If a digital signature is used, the DSIG
+f7c80ab0ba85 prose     Required Tables
+5a877fc1ccb2 elsewhere STAT | Style attributes (required for variable fonts,
+03cd38b7e434 prose     For details regarding which tables are required or

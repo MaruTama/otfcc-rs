@@ -1,6 +1,7 @@
 //! Rules of the `hhea`, `hmtx` and `maxp` chapters.
-use crate::sfnt::{u16_at, u32_at};
-use crate::{Document, Requirement, Rule, Source};
+use crate::rules::loca;
+use crate::sfnt::{Sfnt, u16_at, u32_at};
+use crate::{Document, Outcome, Requirement, Rule, Source};
 
 const HHEA: Source = Source {
     document: Document::OpenType,
@@ -60,13 +61,15 @@ pub(crate) const METRIC_DATA_FORMAT: Rule = Rule {
     },
 };
 
+const HMTX: Source = Source {
+    document: Document::OpenType,
+    chapter: "hmtx",
+    section: "hmtx, Horizontal Metrics Table",
+};
+
 pub(crate) const HMTX_LENGTH: Rule = Rule {
     id: "hmtx/length",
-    source: Source {
-        document: Document::OpenType,
-        chapter: "hmtx",
-        section: "hmtx, Horizontal Metrics Table",
-    },
+    source: HMTX,
     requirement: Requirement::Defined,
     summary: "The table holds numberOfHMetrics records and a left side bearing for each glyph after them.",
     quote: "leftSideBearings[numGlyphs - numberOfHMetrics]",
@@ -118,5 +121,76 @@ pub(crate) const MAXP_VERSION_MATCHES_OUTLINES: Rule = Rule {
                 "the version is 0x{version:08X} in a font with {outlines} outlines"
             )]
         })
+    },
+};
+
+/// For each glyph the tables describe, its left side bearing and, when the
+/// glyph has a description in `glyf`, the `xMin` of that description.
+fn bearings(font: &Sfnt<'_>) -> Result<Vec<(usize, i16, Option<i16>)>, Outcome> {
+    let (offsets, _) = loca::offsets(font)?;
+    let glyf = font.need(b"glyf", 0)?;
+    let hmtx = font.need(b"hmtx", 0)?;
+    let metrics = usize::from(u16_at(font.need(b"hhea", HHEA_LEN)?, 34));
+    let signed = |table: &[u8], at: usize| Some(u16_at(table.get(at..at + 2)?, 0).cast_signed());
+    Ok(offsets
+        .windows(2)
+        .take(usize::from(font.num_glyphs()?))
+        .enumerate()
+        .filter_map(|(glyph, range)| {
+            let lsb = if glyph < metrics {
+                4 * glyph + 2
+            } else {
+                4 * metrics + 2 * (glyph - metrics)
+            };
+            let x_min = match usize::try_from(range[0]) {
+                Ok(start) if range[1] > range[0] => Some(signed(glyf, start.checked_add(2)?)?),
+                _ => None,
+            };
+            Some((glyph, signed(hmtx, lsb)?, x_min))
+        })
+        .collect())
+}
+
+pub(crate) const LSB_EQUALS_X_MIN: Rule = Rule {
+    id: "hmtx/lsb-equals-x-min",
+    source: Source {
+        document: Document::OpenType,
+        chapter: "head",
+        section: "head, Font Header Table",
+    },
+    requirement: Requirement::Must,
+    summary: "If bit 1 of the head flags is set, each glyph's left side bearing must equal its xMin.",
+    quote: "the xMin and left sidebearing for each glyph must be equal",
+    check: |font| {
+        if u16_at(font.need(b"head", 54)?, 16) & 2 == 0 {
+            return Err(Outcome::NotApplicable(
+                "bit 1 of the 'head' flags is clear".to_owned(),
+            ));
+        }
+        Ok(bearings(font)?
+            .into_iter()
+            .filter_map(|(glyph, lsb, x_min)| Some((glyph, lsb, x_min?)))
+            .filter(|(_, lsb, x_min)| lsb != x_min)
+            .map(|(glyph, lsb, x_min)| {
+                format!("glyph {glyph} has a left side bearing of {lsb} and an xMin of {x_min}")
+            })
+            .collect())
+    },
+};
+
+pub(crate) const EMPTY_GLYPH_LSB_ZERO: Rule = Rule {
+    id: "hmtx/empty-glyph-lsb-zero",
+    source: HMTX,
+    requirement: Requirement::Should,
+    summary: "The left side bearing of a glyph with no contours should be zero.",
+    quote: "The left side bearing indicated in the 'hmtx' table for such glyphs should be zero.",
+    check: |font| {
+        Ok(bearings(font)?
+            .into_iter()
+            .filter(|&(_, lsb, x_min)| x_min.is_none() && lsb != 0)
+            .map(|(glyph, lsb, _)| {
+                format!("glyph {glyph} is empty and has a left side bearing of {lsb}")
+            })
+            .collect())
     },
 };

@@ -4,8 +4,9 @@
 //! tab-separated line for each rule.
 //!
 //! Exits with 1 when a font breaks a rule, and with 2 when a file cannot be
-//! read or is not a single font.
+//! read or is not a single font, or when the output cannot be written.
 use otfcc_conform::{Outcome, RULES, Requirement, check};
+use std::io::Write;
 use std::process::ExitCode;
 
 const USAGE: &str =
@@ -19,7 +20,18 @@ fn level(requirement: Requirement) -> &'static str {
     }
 }
 
+/// Prints a line, and leaves `main` when the output is closed: a reader such
+/// as `head` may stop before the last line.
+macro_rules! say {
+    ($out:expr, $($arg:tt)*) => {
+        if writeln!($out, $($arg)*).is_err() {
+            return ExitCode::from(2);
+        }
+    };
+}
+
 fn main() -> ExitCode {
+    let mut out = std::io::stdout().lock();
     let mut paths = Vec::new();
     let mut document = None;
     let mut args = std::env::args().skip(1);
@@ -27,7 +39,8 @@ fn main() -> ExitCode {
         match arg.as_str() {
             "--rules" => {
                 for rule in RULES {
-                    println!(
+                    say!(
+                        out,
                         "{} ({}): {}\n    {}, {}",
                         rule.id,
                         level(rule.requirement),
@@ -40,7 +53,8 @@ fn main() -> ExitCode {
             }
             "--rules-tsv" => {
                 for rule in RULES {
-                    println!(
+                    say!(
+                        out,
                         "{}\t{}\t{}\t{}\t{}\t{}",
                         rule.id,
                         level(rule.requirement),
@@ -95,19 +109,20 @@ fn main() -> ExitCode {
             match result.outcome {
                 Outcome::Pass | Outcome::NotApplicable(_) => {}
                 Outcome::Undecided(why) => {
-                    println!("{path}: UNDECIDED {} ({level}): {why}", result.rule.id);
+                    say!(out, "{path}: UNDECIDED {} ({level}): {why}", result.rule.id);
                 }
                 Outcome::Fail(messages) => {
                     broke_a_rule = true;
                     for message in messages {
-                        println!("{path}: FAIL {} ({level}): {message}", result.rule.id);
+                        say!(out, "{path}: FAIL {} ({level}): {message}", result.rule.id);
                     }
                 }
             }
         }
         failed += usize::from(broke_a_rule);
     }
-    println!(
+    say!(
+        out,
         "{} fonts, {failed} break a rule, {unreadable} not read",
         paths.len()
     );
