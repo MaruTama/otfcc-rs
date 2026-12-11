@@ -1,0 +1,31 @@
+# Sentences of the chapter `name` that no rule checks, and why.
+# scripts/conform-coverage.py reads this file and explains the reasons.
+
+b8b61d9f8b16 reader    such name records should not be used.
+767140c61f41 prose     Name IDs 256 to 32767, inclusive, are reserved
+60b1d7342fb7 judgment  The Font Family name is used in combination
+d081d23644e7 judgment  For fonts within an extended typographic family that
+c89e8afaff75 judgment  Note that, in such cases, name ID 16
+35d788686a44 judgment  This should be used for weight and style
+2348b8e9087b judgment  To be compatible with the broadest range of
+169b72843aba judgment  Note that, in such cases, name IDs 16
+296cc94a0513 judgment  Fonts that are not part of an extended
+4eaf49a4b994 judgment  Note that name IDs 16 and 17 should
+87c1542c1d49 judgment  Such information should be based on legal advice.
+2cd38aa9f293 outside   This string must be unique within a particular
+582d92dd15e2 elsewhere When translated to ASCII, this name string must
+905b31812e2f elsewhere (That is, in case the entry for ID
+461fd010089b elsewhere As in the case of ID 21, use
+973773ee0a1a judgment  IDs 21 and 22 should be used only
+ce1826c6f8a8 prose     For example, IDs 21 and 22 should be
+b90900db85d0 prose     But since name strings are stored by platform,
+7cf0d5a222b9 judgment  Fonts should include all of these strings for
+776782eb9ae7 reader    Thus, the PostScript Name defined by name ID
+2e4d8aff527a reader    Since a name ID 20 is present in
+0702aa8dba5d reader    This name string is a PostScript name that
+09d7bf0f7980 prose     (Bit 8 of the fsSelection field of the
+1505a1248a7f judgment  (Bit 8 of the fsSelection field in the
+7aa7b2cdc829 elsewhere 8 | Reserved |
+1000445ab9ed elsewhere 9 | Reserved |
+906fc81bfd6d judgment  When building a Unicode font for Windows, the
+b3cf35245f23 judgment  When building a symbol font for Windows, the

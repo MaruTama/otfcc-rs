@@ -188,7 +188,7 @@ fn cmap_breaks(records: &[(u16, u16, Vec<u8>)]) -> Vec<&'static str> {
 #[test]
 fn encoding_records_out_of_platform_order_fail() {
     assert_eq!(
-        cmap_breaks(&[(3, 1, format6(0)), (0, 3, format6(0))]),
+        cmap_breaks(&[(3, 1, format4(0)), (0, 3, format4(0))]),
         ["cmap/encoding-records-sorted"]
     );
 }
@@ -209,7 +209,7 @@ fn encoding_records_in_language_order_pass() {
 #[test]
 fn a_repeated_encoding_record_fails() {
     assert_eq!(
-        cmap_breaks(&[(3, 1, format6(0)), (3, 1, format6(0))]),
+        cmap_breaks(&[(3, 1, format4(0)), (3, 1, format4(0))]),
         ["cmap/encoding-records-sorted"]
     );
 }

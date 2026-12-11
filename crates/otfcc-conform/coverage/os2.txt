@@ -92,3 +92,4 @@ e829c07517b3 prose     When used with other optical-size-variant fonts within a
 9efeea2d126f judgment  The usWinAscent and usWinDescent fields should be used
 3228e4ba30fc prose     If a variable font supports 'opsz' as an
 f2caebf80397 judgment  To have variable line metrics in a variable
+49e5058570bd elsewhere Hence, when bit 8 is set, name IDs

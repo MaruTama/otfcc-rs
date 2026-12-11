@@ -1,0 +1,44 @@
+# Sentences of the chapter `cmap` that no rule checks, and why.
+# scripts/conform-coverage.py reads this file and explains the reasons.
+
+cb09be9cc738 judgment  Regardless of the encoding scheme, character codes that
+599859c85d56 judgment  The glyph at this location must be a
+c79705ffda3e reader    Application developers, however, should anticipate that any of
+2ddd4104b5e9 elsewhere The encoding record entries in the 'cmap' header
+43a511218ee8 reader    applications should select and use one and ignore
+d0b372e93800 elsewhere format 4 should be used.
+60e0557caea2 elsewhere format 12 should be used.
+2181b456f02c reader    If a font includes encoding records for Unicode
+cb977ac5957a prose     Platform ID values 240 through 255 are reserved
+708e32c95cf9 prose     Unicode variation sequences supported by the font should
+6043ca8a96c8 prose     Older Macintosh versions required fonts to have a
+2e35b36dcda4 judgment  When creating fonts for Windows, Unicode 'cmap' subtables
+7ba1db817c16 elsewhere 3 | 8 | Reserved |
+d65765541339 elsewhere 3 | 9 | Reserved |
+da128db5eec4 elsewhere This encoding must not be used to support
+ad0832166db0 judgment  In new fonts, symbols or characters not in
+ddea3617f2cf judgment  This platform is not commonly used today, and
+a485392db9e0 prose     For example, a Mac OS Turkish 'cmap' subtable
+acd09ca714dd prose     A Mac OS Roman 'cmap' subtable must set
+e85d1e64ec3f prose     Format 0 was the standard mapping subtable used
+31c3ca4301c8 prose     uint16 | format | Format number is set
+77c5d3035276 prose     uint16 | format | Format number is set
+c82859ed41ab reader    Finally, if the value obtained from the sub-array
+31ef87b698db prose     To support Unicode supplementary-plane characters, format 12 should
+e83e1de4ac6a prose     The format-dependent data is divided into three parts,
+234a045f873d prose     uint16 | format | Format number is set
+9967c787075b elsewhere Font files, however, should continue to provide valid
+ad0c0cfc29fa elsewhere However, the segment must be present.
+729a28316666 prose     uint16 | format | Format number is set
+4f960585e655 prose     (Since the Unicode code space extends only to
+50bb5a21329b prose     set to 8.
+9deaf12b5f03 elsewhere uint16 | reserved | Reserved;
+1e88116bd7b7 elsewhere set to 0 |
+c1d8959649c8 elsewhere Groups must be sorted by increasing startCharCode.
+f7fa449d1e35 prose     set to 10.
+141c85b0ef8e prose     This is not required, however.
+d2934190c1c7 prose     set to 12.
+97fe68ff6e2f prose     set to 13.
+8201bf91c602 elsewhere This subtable format must only be used under
+ec9f1afa1768 prose     set to 14.
+ab09d8e328c5 elsewhere i.e., (startUnicodeValue + additionalCount) must be less than
