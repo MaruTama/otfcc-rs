@@ -1,0 +1,41 @@
+# Sentences of the chapter `adobe:5176` that no rule checks, and why.
+# scripts/conform-coverage.py reads this file and explains the reasons.
+
+21f29224bb65 prose     All rights reserved.
+3ec33ba8bdb1 prose     This publication and the information herein is furnished
+eaac2922fafd reader    For those keys that have a default value
+e3357bf9a2ff reader    Implementations reading font set files must include code
+3cdf1d5004e7 reader    The hdrSize field must be used when locating
+219a457b279c elsewhere There must be at least one entry in
+0ef17a9d6d1d elsewhere the FontSet must contain at least one font.
+a16904ff7e67 reader    Binary search software must detect deletions and restart
+fd612f02c712 judgment  This format should be used when the codes
+37e0087f9c7c prose     Sorting glyphs by encoding and then SID for
+21ebdd000bfc judgment  This format should be used when the SIDs
+6e8b0608bb66 judgment  The first charstring (GID 0) must be the
+df6c8123a28d reader    For correct subr selection the calculated bias must
+3ac163d68bc1 prose     The SyntheticBase operator is required and specifies the
+38027bfd1049 outside   The base font shall not be a CID-
+e489a6943321 prose     17 Synthetic Fonts 27 This will indicate to
+99cfba220395 judgment  This format should be used when the FD
+4927a5ae9dd7 outside   Note that the %%EndData DSC comment must be
+c114dbd9b18c prose     It must be in the main font dictionary,
+a995606f35f3 reader    At the time of execution, the FontInfo, Encoding,
+9abec8bd4ac8 reader    The font should still work, but with- out
+a49bf59e14c7 outside   When OpenType fonts are converted into CFF for
+659d5ddc18f1 elsewhere 4 04 Weight 22 16 -Reserved-
+41adcd7a80d9 elsewhere 5 05 FontBBox 23 17 -Reserved-
+dcaad137e7e4 elsewhere 6 06 BlueValues 24 18 -Reserved-
+7e0ecbd5f5b4 elsewhere 7 07 OtherBlues 25 19 -Reserved-
+ac597a943e5d elsewhere 8 08 FamilyBlues 26 1a -Reserved-
+59f27008621e elsewhere 9 09 FamilyOtherBlues 27 1b -Reserved-
+f4032ffe6f94 elsewhere 13 0d UniqueID 31 1f -Reserved- 14 0e
+32b9fc1ee1ae elsewhere 16 10 Encoding 255 ff -Reserved-
+accb646d8c94 elsewhere 12 3 0c 03 UnderlinePosition 12 24 0c
+49eebb78d467 elsewhere 12 4 0c 04 UnderlineThickness 12 25 0c
+932733538b21 elsewhere 12 5 0c 05 PaintType 12 26 0c
+b5f41ce49260 elsewhere 12 6 0c 06 CharstringType 12 27 0c
+30732a87c724 elsewhere 12 7 0c 07 FontMatrix 12 28 0c
+91cd342a75c2 elsewhere 12 8 0c 08 StrokeWidth 12 29 0c
+8826d7cc1bb6 elsewhere 12 18 0c 12 ExpansionFactor 12 39– 0c
+0f33740f93a3 prose     • Section 15, Private DICT Data – added

@@ -1,0 +1,20 @@
+# Sentences of the chapter `glyf` that no rule checks, and why.
+# scripts/conform-coverage.py reads this file and explains the reasons.
+
+ff6bbe51425a elsewhere As a result of the 'loca' format, glyph
+d2fa8f7aa81d elsewhere For example, if the lsb is 123, then
+7e92630863c3 elsewhere If the lsb is -12 then the xMin
+f3d0355120c1 reader    If an application requires a bounding rectangle for
+5ec0d4416e34 prose     If a glyph has zero contours, no additional
+1b6656130381 reader    The actual stored size of the flags or
+df993f11aa36 prose     Use of this flag is not required —
+da8f520f9485 elsewhere 0x80 | Reserved | Bit 7 is reserved:
+7501a9240a5f prose     The OVERLAP_SIMPLE flag is not required and ignored
+376045727b1d prose     However, it may be (and is) used by
+daceeb92e812 outside   if a glyph has overlapping contours in the
+f4d9cd8f6cb3 reader    There is no minimum nesting depth that must
+d2257cb48afc prose     Use of this flag is not required —
+241d669334ae elsewhere 0xE010 | Reserved | Bits 4, 13, 14
+9524e25e4bde prose     When the WE_HAVE_AN_X_AND_Y_SCALE flag is used, the appended
+35545eaf6240 prose     When the WE_HAVE_A_SCALE flag is used, the transformation
+7a91716e0ff3 reader    the rasterizer should use its default behavior for

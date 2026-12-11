@@ -369,29 +369,159 @@ pub fn index(objects: &[&[u8]]) -> Vec<u8> {
     index
 }
 
-/// A `CFF ` table: the header, the Name INDEX `names`, a Top DICT that
-/// holds `top_dict` and then the CharStrings operator, the String and
-/// Global Subr INDEXes, and a CharStrings INDEX of `glyphs` charstrings.
+/// A five-byte DICT integer, so that a DICT is as long whatever the value.
+fn dict_int(value: usize) -> Vec<u8> {
+    let mut operand = vec![29];
+    operand.extend(u32::try_from(value).unwrap().to_be_bytes());
+    operand
+}
+
+/// What only a CID-keyed font has.
+pub struct CidParts {
+    /// Bytes of the Top DICT before the ROS operator.
+    pub before_ros: Vec<u8>,
+    /// The Private DICT of each Font DICT; `None` is a Font DICT that
+    /// names none.
+    pub privates: Vec<Option<Vec<u8>>>,
+    pub fd_select: Vec<u8>,
+}
+
+/// The parts of a `CFF ` table that tests change.
+pub struct CffParts {
+    pub names: Vec<Vec<u8>>,
+    /// Bytes of the Top DICT, before the operators that hold offsets.
+    pub top: Vec<u8>,
+    pub glyphs: usize,
+    /// The charset the Top DICT points to; `None` leaves the operator out.
+    pub charset: Option<Vec<u8>>,
+    /// The Private DICT of the Top DICT; `None` leaves the operator out.
+    pub private: Option<Vec<u8>>,
+    pub cid: Option<CidParts>,
+}
+
+impl CffParts {
+    /// A font of two glyphs with an empty Private DICT.
+    pub fn plain() -> Self {
+        CffParts {
+            names: vec![b"Font".to_vec()],
+            top: Vec::new(),
+            glyphs: 2,
+            charset: None,
+            private: Some(Vec::new()),
+            cid: None,
+        }
+    }
+
+    /// A CID-keyed font of two glyphs, with one Font DICT.
+    pub fn cid() -> Self {
+        CffParts {
+            charset: Some(vec![2, 0, 1, 0, 0]),
+            private: None,
+            cid: Some(CidParts {
+                before_ros: Vec::new(),
+                privates: vec![Some(Vec::new())],
+                fd_select: vec![3, 0, 1, 0, 0, 0, 0, 2],
+            }),
+            ..Self::plain()
+        }
+    }
+
+    /// The table: the header, the Name, Top DICT, String and Global Subr
+    /// INDEXes, the CharStrings INDEX, the charset, FDSelect, the Font DICT
+    /// INDEX and the Private DICTs.
+    pub fn build(&self) -> Vec<u8> {
+        let names: Vec<&[u8]> = self.names.iter().map(Vec::as_slice).collect();
+        let names = index(&names);
+        let strings = index(&[b"one", b"two"]);
+        let subrs = index(&[]);
+        let charstring: &[u8] = &[14];
+        let charstrings = index(&vec![charstring; self.glyphs]);
+        let charset = self.charset.clone().unwrap_or_default();
+        let fd_select = self.cid.as_ref().map_or(&[][..], |cid| &cid.fd_select);
+        let privates: Vec<&Option<Vec<u8>>> = match &self.cid {
+            Some(cid) => cid.privates.iter().collect(),
+            None => vec![&self.private],
+        };
+        // The operator that points to each Private DICT, given where the
+        // first one starts.
+        let private_operators = |mut at: usize| -> Vec<Vec<u8>> {
+            privates
+                .iter()
+                .map(|private| {
+                    let Some(private) = private else {
+                        return Vec::new();
+                    };
+                    let operator = [dict_int(private.len()), dict_int(at), vec![18]].concat();
+                    at += private.len();
+                    operator
+                })
+                .collect()
+        };
+        let font_dicts = |privates_at: usize| -> Vec<u8> {
+            let dicts = private_operators(privates_at);
+            index(&dicts.iter().map(Vec::as_slice).collect::<Vec<_>>())
+        };
+        // The Top DICT, given where the CharStrings INDEX starts.
+        let top_dict = |charstrings_at: usize| -> Vec<u8> {
+            let charset_at = charstrings_at + charstrings.len();
+            let fd_select_at = charset_at + charset.len();
+            let font_dicts_at = fd_select_at + fd_select.len();
+            let mut dict = Vec::new();
+            if let Some(cid) = &self.cid {
+                dict.extend(&cid.before_ros);
+                dict.extend([28, 1, 135, 28, 1, 136, 139, 12, 30]);
+            }
+            dict.extend(&self.top);
+            if self.charset.is_some() {
+                dict.extend([dict_int(charset_at), vec![15]].concat());
+            }
+            dict.extend([dict_int(charstrings_at), vec![17]].concat());
+            if self.cid.is_some() {
+                let privates_at = font_dicts_at + font_dicts(0).len();
+                dict.extend([dict_int(fd_select_at), vec![12, 37]].concat());
+                dict.extend([dict_int(font_dicts_at), vec![12, 36]].concat());
+                debug_assert!(privates_at > 0);
+            } else {
+                dict.extend(private_operators(font_dicts_at).concat());
+            }
+            dict
+        };
+        let top_len = index(&[&top_dict(0)]).len();
+        let charstrings_at = 4 + names.len() + top_len + strings.len() + subrs.len();
+        let font_dicts_at = charstrings_at + charstrings.len() + charset.len() + fd_select.len();
+        let font_dicts = match &self.cid {
+            Some(_) => font_dicts(font_dicts_at + font_dicts(0).len()),
+            None => Vec::new(),
+        };
+        let mut table = [
+            vec![1, 0, 4, 1],
+            names,
+            index(&[&top_dict(charstrings_at)]),
+            strings,
+            subrs,
+            charstrings,
+            charset,
+            fd_select.to_vec(),
+            font_dicts,
+        ]
+        .concat();
+        for private in privates.into_iter().flatten() {
+            table.extend(private);
+        }
+        table
+    }
+}
+
+/// A `CFF ` table with the Name INDEX `names`, a Top DICT that starts with
+/// `top_dict`, and `glyphs` charstrings.
 pub fn cff(names: &[&[u8]], top_dict: &[u8], glyphs: usize) -> Vec<u8> {
-    let names = index(names);
-    let strings = index(&[b"one", b"two"]);
-    let subrs = index(&[]);
-    let top_len = top_dict.len() + 6;
-    let charstrings = 4 + names.len() + 5 + top_len + strings.len() + subrs.len();
-    let mut dict = top_dict.to_vec();
-    dict.push(29);
-    dict.extend(u32::try_from(charstrings).unwrap().to_be_bytes());
-    dict.push(17);
-    let charstring: &[u8] = &[14];
-    [
-        vec![1, 0, 4, 1],
-        names,
-        index(&[&dict]),
-        strings,
-        subrs,
-        index(&vec![charstring; glyphs]),
-    ]
-    .concat()
+    CffParts {
+        names: names.iter().map(|name| name.to_vec()).collect(),
+        top: top_dict.to_vec(),
+        glyphs,
+        ..CffParts::plain()
+    }
+    .build()
 }
 
 pub fn good_cff() -> Vec<u8> {
@@ -446,4 +576,87 @@ pub fn cff_breaks(tag: &[u8; 4], change: impl FnOnce(&mut Vec<u8>)) -> Vec<&'sta
     let mut tables = opentype_cff();
     change(table(&mut tables, tag));
     failures(&cff_font(tables))
+}
+
+/// A point of a simple glyph: x, y and whether it is on the curve.
+pub type Point = (i16, i16, bool);
+
+/// A simple glyph of `contours`, each a list of points: x, y and whether
+/// the point is on the curve. Every coordinate is stored in two bytes.
+pub fn simple(contours: &[&[Point]]) -> Vec<u8> {
+    let points: Vec<Point> = contours.concat();
+    let bound = |pick: fn(&Point) -> i16, max: bool| {
+        let values = points.iter().map(pick);
+        if max { values.max() } else { values.min() }.unwrap_or(0)
+    };
+    let mut glyph = Vec::new();
+    for value in [
+        i16::try_from(contours.len()).unwrap(),
+        bound(|point| point.0, false),
+        bound(|point| point.1, false),
+        bound(|point| point.0, true),
+        bound(|point| point.1, true),
+    ] {
+        glyph.extend(value.to_be_bytes());
+    }
+    let mut end = 0;
+    for contour in contours {
+        end += contour.len();
+        glyph.extend(u16::try_from(end - 1).unwrap().to_be_bytes());
+    }
+    glyph.extend([0, 0]);
+    glyph.extend(points.iter().map(|point| u8::from(point.2)));
+    let picks: [fn(&Point) -> i16; 2] = [|point| point.0, |point| point.1];
+    for pick in picks {
+        let mut previous = 0;
+        for point in &points {
+            glyph.extend((pick(point) - previous).to_be_bytes());
+            previous = pick(point);
+        }
+    }
+    glyph
+}
+
+/// A composite glyph of `components`, each the flags and a glyph. The
+/// flag for more components is set on all but the last, and each record
+/// has the arguments and the transformation its flags call for, all 0.
+pub fn composite(components: &[(u16, u16)]) -> Vec<u8> {
+    let mut glyph = vec![0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0];
+    for (i, (flags, component)) in components.iter().enumerate() {
+        let more = if i + 1 < components.len() { 0x20 } else { 0 };
+        glyph.extend(words(&[flags | more, *component]));
+        let arguments = if flags & 1 != 0 { 4 } else { 2 };
+        let transform = if flags & 0x8 != 0 {
+            2
+        } else if flags & 0x40 != 0 {
+            4
+        } else if flags & 0x80 != 0 {
+            8
+        } else {
+            0
+        };
+        glyph.resize(glyph.len() + arguments + transform, 0);
+    }
+    glyph
+}
+
+/// The tables of a TrueType font of `glyphs`, with `depth` as the
+/// `maxComponentDepth` of `maxp`.
+pub fn truetype_of(glyphs: &[Vec<u8>], depth: u16) -> Tables {
+    let count = u16::try_from(glyphs.len()).unwrap();
+    let mut tables = truetype();
+    let mut glyf = Vec::new();
+    let mut loca = vec![0u16];
+    for glyph in glyphs {
+        glyf.extend(glyph);
+        glyf.resize(glyf.len().next_multiple_of(2), 0);
+        loca.push(u16::try_from(glyf.len() / 2).unwrap());
+    }
+    *table(&mut tables, b"glyf") = glyf;
+    *table(&mut tables, b"loca") = words(&loca);
+    let maxp = table(&mut tables, b"maxp");
+    put_u16(maxp, 4, count);
+    put_u16(maxp, 30, depth);
+    *table(&mut tables, b"hmtx") = vec![0; 4 + 2 * usize::from(count)];
+    tables
 }
