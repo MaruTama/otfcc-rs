@@ -273,3 +273,44 @@ fn a_reserved_windows_name_encoding_fails() {
         );
     }
 }
+
+/// What a font breaks whose Font Subfamily name is `subfamily`, with the
+/// style bits `fs_selection` in `OS/2` and the same style in `head`.
+fn style_breaks(subfamily: &str, fs_selection: u16) -> Vec<&'static str> {
+    let mut records = good_names();
+    records.retain(|record| record.3 != 2);
+    records.push(windows(2, subfamily));
+    records.sort_by_key(|record| (record.0, record.1, record.2, record.3));
+    let mut tables = truetype();
+    *table(&mut tables, b"name") = name(0, &records, None);
+    put_u16(table(&mut tables, b"OS/2"), 62, fs_selection);
+    let mac_style = fs_selection >> 5 & 1 | (fs_selection & 1) << 1;
+    put_u16(table(&mut tables, b"head"), 44, mac_style);
+    failures(&truetype_font(tables))
+}
+
+#[test]
+fn a_subfamily_of_the_four_styles_that_fs_selection_does_not_reflect_fails() {
+    for (subfamily, bits) in [
+        ("Regular", 0x40),
+        ("Italic", 0x01),
+        ("Bold", 0x20),
+        ("Bold Italic", 0x21),
+    ] {
+        assert_eq!(style_breaks(subfamily, bits), NONE, "{subfamily}");
+        for other in [0x40, 0x01, 0x20, 0x21] {
+            if other != bits {
+                assert_eq!(
+                    style_breaks(subfamily, other),
+                    ["name/subfamily-matches-fs-selection"],
+                    "{subfamily} with 0x{other:02X}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_subfamily_outside_the_four_styles_is_not_checked() {
+    assert_eq!(style_breaks("Condensed", 0x20), NONE);
+}

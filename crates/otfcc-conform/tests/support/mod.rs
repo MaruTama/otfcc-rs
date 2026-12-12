@@ -651,6 +651,88 @@ pub fn composite(components: &[(u16, u16)]) -> Vec<u8> {
     glyph
 }
 
+/// The word at `at` of `glyph`, or 0 past its end.
+fn word(glyph: &[u8], at: usize) -> u16 {
+    glyph.get(at..at + 2).map_or(0, |bytes| u16_at(bytes, 0))
+}
+
+/// The glyphs the components of the composite `glyph` name.
+fn components_of(glyph: &[u8]) -> Vec<usize> {
+    let mut components = Vec::new();
+    let mut at = 10;
+    while at + 4 <= glyph.len() {
+        let flags = word(glyph, at);
+        components.push(usize::from(word(glyph, at + 2)));
+        let arguments = if flags & 1 != 0 { 4 } else { 2 };
+        let transform = if flags & 0x8 != 0 {
+            2
+        } else if flags & 0x40 != 0 {
+            4
+        } else if flags & 0x80 != 0 {
+            8
+        } else {
+            0
+        };
+        at += 4 + arguments + transform;
+        if flags & 0x20 == 0 {
+            break;
+        }
+    }
+    components
+}
+
+/// The points and the contours of the glyph `id` with its components in
+/// place, followed `depth` levels down.
+fn outline(glyphs: &[Vec<u8>], id: usize, depth: u8) -> (u16, u16) {
+    let Some(glyph) = glyphs.get(id).filter(|glyph| glyph.len() >= 10) else {
+        return (0, 0);
+    };
+    match word(glyph, 0).cast_signed() {
+        0 => (0, 0),
+        contours @ 1.. => {
+            let contours = contours.cast_unsigned();
+            let last = word(glyph, 8 + 2 * usize::from(contours));
+            (last.wrapping_add(1), contours)
+        }
+        _ if depth == 0 => (0, 0),
+        _ => components_of(glyph)
+            .into_iter()
+            .map(|component| outline(glyphs, component, depth - 1))
+            .fold((0, 0), |sum, part| (sum.0 + part.0, sum.1 + part.1)),
+    }
+}
+
+/// Sets the fields of `maxp` that follow from `glyphs`, other than
+/// `maxComponentDepth`.
+fn profile(maxp: &mut [u8], glyphs: &[Vec<u8>]) {
+    let mut fields = [0u16; 6];
+    for (id, glyph) in glyphs.iter().enumerate() {
+        let (points, contours) = outline(glyphs, id, 8);
+        let composite = word(glyph, 0).cast_signed() < 0;
+        let found = if composite {
+            let elements = u16::try_from(components_of(glyph).len()).unwrap();
+            [0, 0, points, contours, 0, elements]
+        } else {
+            let instructions = word(glyph, 10 + 2 * usize::from(contours));
+            [points, contours, 0, 0, instructions, 0]
+        };
+        for (field, value) in fields.iter_mut().zip(found) {
+            *field = (*field).max(value);
+        }
+    }
+    for (at, value) in [6, 8, 10, 12, 26, 28].into_iter().zip(fields) {
+        put_u16(maxp, at, value);
+    }
+}
+
+/// Adds a version 1.1 `vhea` table of two long metrics, and `vmtx`.
+pub fn add_vertical(tables: &mut Tables, vmtx: Vec<u8>) {
+    let mut vhea = vec![0u8; 36];
+    put_u32(&mut vhea, 0, 0x0001_1000);
+    put_u16(&mut vhea, 34, 2);
+    tables.extend([(*b"vhea", vhea), (*b"vmtx", vmtx)]);
+}
+
 /// The tables of a TrueType font of `glyphs`, with `depth` as the
 /// `maxComponentDepth` of `maxp`.
 pub fn truetype_of(glyphs: &[Vec<u8>], depth: u16) -> Tables {
@@ -668,6 +750,7 @@ pub fn truetype_of(glyphs: &[Vec<u8>], depth: u16) -> Tables {
     let maxp = table(&mut tables, b"maxp");
     put_u16(maxp, 4, count);
     put_u16(maxp, 30, depth);
+    profile(maxp, glyphs);
     *table(&mut tables, b"hmtx") = vec![0; 4 + 2 * usize::from(count)];
     // The bounding box of the glyphs with contours, and what it gives
     // 'hhea' when every advance width and left side bearing is 0.
