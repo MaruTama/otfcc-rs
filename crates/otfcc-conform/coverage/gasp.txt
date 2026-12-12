@@ -1,0 +1,4 @@
+# Sentences of the chapter `gasp` that no rule checks, and why.
+# scripts/conform-coverage.py reads this file and explains the reasons.
+
+613f1d21a8a9 judgment  All new fonts and applications should use version
